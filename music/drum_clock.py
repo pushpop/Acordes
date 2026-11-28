@@ -3,6 +3,10 @@
 
 import random
 
+FILL_IDLE = 0     # the pattern is playing and no fill is waiting
+FILL_QUEUED = 1   # a fill will play from the next cycle
+FILL_PLAYING = 2  # a fill is playing
+
 
 class DrumClock:
     """Counts samples and fires sequencer steps at their exact position.
@@ -10,7 +14,7 @@ class DrumClock:
     A sequence is a dict:
         pattern       identifier of the pattern, so a change can drop a running fill
         steps         one list of (note, velocity, params) hits per step
-        fill          alternative steps played every other cycle, or None
+        fill          alternative steps for one cycle when toggle_fill() asks, or None
         step_seconds  duration of one step
         humanize      random velocity variation ratio, 0.0 for none
     """
@@ -33,15 +37,31 @@ class DrumClock:
         self._fill_queued = False
         self._in_fill = False
 
+    @property
+    def fill_state(self) -> int:
+        """FILL_QUEUED while a fill is waiting, even if another one is still playing."""
+        if self._fill_queued:
+            return FILL_QUEUED
+        return FILL_PLAYING if self._in_fill else FILL_IDLE
+
+    def toggle_fill(self):
+        """Queue the fill for the next cycle, or cancel it if it has not started."""
+        if self.playing and self._sequence['fill']:
+            self._fill_queued = not self._fill_queued
+
     def update(self, sequence: dict):
         """Replace the sequence without disturbing the beat."""
-        if self._sequence is not None and sequence['pattern'] != self._sequence['pattern']:
+        changed_pattern = (self._sequence is not None
+                           and sequence['pattern'] != self._sequence['pattern'])
+        if changed_pattern or not sequence['fill']:
             self._fill_queued = False
             self._in_fill = False
         self._sequence = sequence
 
     def stop(self):
         self.playing = False
+        self._fill_queued = False
+        self._in_fill = False
 
     def advance(self, frame_count: int, sample_rate: float) -> list:
         """Move frame_count samples forward.
@@ -69,15 +89,10 @@ class DrumClock:
         self.step = (self.step + 1) % len(steps)
         self.ticks += 1
 
-        # A fill queued on a cycle's last step replaces the whole following cycle
-        if self.step == len(steps) - 1 and fill and not self._in_fill:
-            self._fill_queued = True
+        # A queued fill replaces the whole following cycle
         if self.step == 0:
-            if self._in_fill:
-                self._in_fill = False
-                self._fill_queued = False
-            elif self._fill_queued:
-                self._in_fill = True
+            self._in_fill = self._fill_queued
+            self._fill_queued = False
 
         playing = fill if self._in_fill and fill else steps
         hits = playing[self.step] if self.step < len(playing) else []

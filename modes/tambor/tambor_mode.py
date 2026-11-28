@@ -18,6 +18,7 @@ from .music.pre_scale import PreScale, PRE_SCALE_VALUES, get_pre_scale_name
 from .music.sequencer_engine import SequencerEngine
 from .music.drum_presets import DRUM_PRESETS
 from .music.fill_presets import FILL_TEMPLATES, expand_fill_to_steps
+from music.drum_clock import FILL_IDLE, FILL_QUEUED, FILL_PLAYING
 from .music.drum_voice_manager import DrumVoiceManager
 from .music.pattern_manager import PatternManager
 from .music.audio_thread import PatternSaver
@@ -568,6 +569,7 @@ class TamborMode(Vertical):
         Binding("h", "toggle_humanize", "Humanize", show=False),
         Binding("r", "randomize_drum", "Randomize", show=False),
         Binding("f", "open_fill_selector", "Fill", show=False),
+        Binding("g", "trigger_fill", "Play Fill", show=False),
         Binding("left_square_bracket", "previous_sample", "Previous Sample", show=False),
         Binding("right_square_bracket", "next_sample", "Next Sample", show=False),
         Binding("comma", "change_tempo(-1)", "Tempo -", show=False),
@@ -745,6 +747,7 @@ class TamborMode(Vertical):
         # Engine drum clock: last sequence sent and last step count seen
         self._sent_sequence: Optional[Dict[str, Any]] = None
         self._clock_ticks: int = 0
+        self._fill_state: int = FILL_IDLE  # as last reported by the engine clock
 
     def compose(self):
         """Compose the drum machine layout."""
@@ -966,7 +969,10 @@ class TamborMode(Vertical):
         self.call_later(self._gp_read_right_stick)
 
     def _gp_read_right_stick(self):
-        """Left and right change the drum's sound, up opens the fills; one action per push."""
+        """Left and right change the drum's sound, up opens the fills and down plays one.
+
+        Each push acts once.
+        """
         across, up = self._right_stick[0], self._right_stick[1] * STICK_UP
         reach = max(abs(across), abs(up))
         if reach < self._STICK_RELEASE:
@@ -978,6 +984,8 @@ class TamborMode(Vertical):
             self._step_sample(1 if across > 0 else -1)
         elif up > 0:
             self.action_open_fill_selector()
+        else:
+            self.action_trigger_fill()
 
     def _dialog_gamepad(self):
         """The controller a dialog about to open should take over; ARM dialogs leave it alone."""
@@ -1111,6 +1119,7 @@ class TamborMode(Vertical):
             self.playback_state = "STOPPED"
             if self._uses_engine_clock():
                 self.synth_engine.drum_clock_stop()
+                self._show_fill_state(FILL_IDLE)
             self.sequencer.stop()  # Stop and reset to step 0
             self._clear_playhead()
             # Stop update timer — no polling needed when sequencer is idle
@@ -1128,6 +1137,7 @@ class TamborMode(Vertical):
         self.playback_state = "STOPPED"
         if self._uses_engine_clock():
             self.synth_engine.drum_clock_stop()
+            self._show_fill_state(FILL_IDLE)
         self.sequencer.stop()
         self._clear_playhead()
         # Stop update timer — no polling needed when sequencer is idle
@@ -1920,12 +1930,29 @@ class TamborMode(Vertical):
                 status = "Humanize: OFF"
             self.control_panel.update_humanize_info(status)
 
+    def action_trigger_fill(self):
+        """Play the pattern's fill once from the next cycle, or cancel it (desktop only)."""
+        if not (self._uses_engine_clock() and self.sequencer.is_playing):
+            return
+        if self.pattern_fill_patterns.get(self.current_pattern) not in FILL_TEMPLATES:
+            return
+        # A fill chosen a moment ago has to reach the clock first
+        self._send_sequence_changes()
+        self.synth_engine.drum_clock_toggle_fill()
+
+    def _show_fill_state(self, state: int):
+        """Show whether the engine clock has a fill queued or playing."""
+        if state != self._fill_state:
+            self._fill_state = state
+            self._update_control_panel_fill()
+
     def _update_control_panel_fill(self):
         """Update control panel to show current fill assignment."""
         if self.control_panel:
             fill_id = self.pattern_fill_patterns.get(self.current_pattern)
             if fill_id is not None:
                 status = f"Fill: {fill_id}"
+                status += {FILL_QUEUED: " (next)", FILL_PLAYING: " (playing)"}.get(self._fill_state, "")
             else:
                 status = "Fill: None"
             self.control_panel.update_fill_info(status)
@@ -2426,15 +2453,20 @@ class TamborMode(Vertical):
             "humanize": humanize,
         }
 
+    def _send_sequence_changes(self):
+        """Send the pattern to the engine clock if it differs from what was last sent."""
+        sequence = self._build_sequence()
+        if sequence != self._sent_sequence:
+            self._sent_sequence = sequence
+            self.synth_engine.drum_clock_update(sequence)
+
     def _follow_engine_clock(self):
         """Send pattern changes to the engine and move the playhead to its current step."""
         if not self.sequencer.is_playing:
             return
 
-        sequence = self._build_sequence()
-        if sequence != self._sent_sequence:
-            self._sent_sequence = sequence
-            self.synth_engine.drum_clock_update(sequence)
+        self._send_sequence_changes()
+        self._show_fill_state(self.synth_engine.get_drum_clock_fill_state())
 
         ticks, step = self.synth_engine.get_drum_clock_position()
         if ticks != self._clock_ticks:

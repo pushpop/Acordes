@@ -95,18 +95,11 @@ def test_clock_stops():
     assert run_clock(clock, STEP_SAMPLES_120 * 4) == []
 
 
-def test_clock_plays_the_fill_every_other_cycle():
-    clock = DrumClock()
-    clock.start(sequence(numbered_steps(4), fill=numbered_steps(4, base=100)))
-    fired = run_clock(clock, STEP_SAMPLES_120 * 16)
-    first_notes = [hits[0][0] for _, step, hits in fired if step == 0]
-    assert first_notes == [0, 100, 0, 100]
-
-
 def test_clock_drops_a_fill_when_the_pattern_changes():
     clock = DrumClock()
     clock.start(sequence(numbered_steps(4), fill=numbered_steps(4, base=100)))
-    run_clock(clock, STEP_SAMPLES_120 * 5)  # inside the fill
+    clock.toggle_fill()
+    run_clock(clock, STEP_SAMPLES_120)  # inside the fill
     clock.update(sequence(numbered_steps(4, base=50), pattern=2))
     fired = run_clock(clock, STEP_SAMPLES_120 * 3)
     assert all(hits[0][0] >= 50 and hits[0][0] < 100 for _, _, hits in fired)
@@ -261,6 +254,7 @@ class ClockEngine:
         self.commands = []
         self.hits = []
         self.position = (0, 0)
+        self.fill_state = 0
 
     def drum_clock_start(self, seq):
         self.commands.append(("start", seq))
@@ -273,6 +267,12 @@ class ClockEngine:
 
     def get_drum_clock_position(self):
         return self.position
+
+    def drum_clock_toggle_fill(self):
+        self.commands.append(("fill", None))
+
+    def get_drum_clock_fill_state(self):
+        return self.fill_state
 
     def drum_trigger(self, note, velocity, params):
         self.hits.append(note)

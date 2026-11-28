@@ -2952,6 +2952,8 @@ class SynthEngine:
                 self._drum_clock.update(e['sequence'])
             elif e['type'] == 'drum_clock_stop':
                 self._drum_clock.stop()
+            elif e['type'] == 'drum_clock_toggle_fill':
+                self._drum_clock.toggle_fill()
             elif e['type'] == 'metronome_tick':
                 # Restart the pre-generated click playback from the beginning.
                 # Choosing accent vs. normal click is decided by the sender.
@@ -3179,6 +3181,14 @@ class SynthEngine:
     def drum_clock_stop(self):
         """Stop the drum sequencer."""
         self.midi_event_queue.put({'type': 'drum_clock_stop'})
+
+    def drum_clock_toggle_fill(self):
+        """Queue the sequence's fill for the next cycle, or cancel it before it starts."""
+        self.midi_event_queue.put({'type': 'drum_clock_toggle_fill'})
+
+    def get_drum_clock_fill_state(self) -> int:
+        """Return whether a fill is idle, queued or playing (see music/drum_clock.py)."""
+        return self._drum_clock.fill_state
 
     def get_drum_clock_position(self) -> tuple:
         """Return (steps fired so far, current step) of the drum clock."""
@@ -3985,9 +3995,10 @@ class SynthEngine:
                 for _offset, _step, _hits in self._drum_clock.advance(frame_count, self.sample_rate):
                     for _note, _velocity, _params in _hits:
                         self._trigger_drum_voice(_note, _velocity / 127.0, _params, _offset)
-                if self._level_shm is not None and len(self._level_shm.buf) >= 8284:
-                    struct.pack_into('II', self._level_shm.buf, 8276,
-                                     *self.get_drum_clock_position())
+                if self._level_shm is not None and len(self._level_shm.buf) >= 8288:
+                    struct.pack_into('III', self._level_shm.buf, 8276,
+                                     *self.get_drum_clock_position(),
+                                     self.get_drum_clock_fill_state())
 
             # Reclaim ghost slots that have finished their release tail.
             # A ghost voice that becomes available (envelope fully decayed) is reset

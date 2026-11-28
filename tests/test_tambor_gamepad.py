@@ -358,7 +358,7 @@ def test_a_small_push_of_the_right_stick_does_nothing(generated_kit):
     async def scenario(pilot, pad, mode, context):
         await flick(pilot, pad, x=0.6)
         await flick(pilot, pad, y=0.6)
-        await flick(pilot, pad, y=-1.0)  # down has no function
+        await flick(pilot, pad, y=-1.0)  # down only acts during playback
         assert mode._sample_choice("Kick") == {} and top(pilot) is MainScreen
 
     run_with_pad(scenario)

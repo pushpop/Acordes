@@ -149,6 +149,7 @@ The tables describe the desktop version. The Raspberry Pi differences are listed
 | **Next Pattern** | RB | Load the next pattern |
 | **Open Pattern Selector** | L3 (Left Stick Click) | Choose a pattern from the 64 slots |
 | **Open Fill Selector** | Right stick up | Choose a fill pattern or "None" |
+| **Play Fill** | Right stick down | During playback, play the chosen fill once from the next cycle; push again before it starts to cancel |
 
 ### Drums
 
@@ -369,6 +370,7 @@ TAMBOR MODE
   LT / RT            → Mute / Solo Drum
   Right stick ←/→    → Previous/Next Drum Sound (desktop)
   Right stick ↑      → Fill Selector (desktop)
+  Right stick ↓      → Play Fill (desktop)
 
 CONFIG MODE
   DPAD_UP/DOWN       → Navigate Within List

@@ -103,7 +103,7 @@ class SynthEngineProxy:
     """
 
     # Shared memory size in bytes; the layout is described in __init__.
-    SHM_SIZE = 8 + 4 + 2048 * 4 + 4 + 4 + 16 * 4 + 8
+    SHM_SIZE = 8 + 4 + 2048 * 4 + 4 + 4 + 16 * 4 + 8 + 4
 
     def __init__(self, output_device_index=None, buffer_size=1024, audio_backend=None,
                  enable_oversampling=True):
@@ -131,7 +131,8 @@ class SynthEngineProxy:
         #   bytes 8212-8275: 16 looper note slots x 4 bytes (note:B velocity:B type:B pad:x)
         #                    type 0=note_on, 1=note_off
         #   bytes 8276-8283: drum clock position (u32 steps fired, u32 current step)
-        # Total: 8208 + 4 + 64 + 8 = 8284 bytes.
+        #   bytes 8284-8287: drum clock fill state (u32, see music/drum_clock.py)
+        # Total: 8208 + 4 + 64 + 8 + 4 = 8288 bytes.
         self._level_shm = SharedMemory(create=True, size=self.SHM_SIZE)
         struct.pack_into('ffi', self._level_shm.buf, 0, 0.0, 0.0, 0)
         # Proxy-side read pointer for the looper note ring (tracks last-read wptr).
@@ -453,6 +454,16 @@ class SynthEngineProxy:
 
     def drum_clock_stop(self):
         self._cmd_queue.put({'type': 'drum_clock_stop'})
+
+    def drum_clock_toggle_fill(self):
+        self._cmd_queue.put({'type': 'drum_clock_toggle_fill'})
+
+    def get_drum_clock_fill_state(self) -> int:
+        """Return the fill state written by the audio subprocess."""
+        try:
+            return struct.unpack_from('I', self._level_shm.buf, 8284)[0]
+        except Exception:
+            return 0
 
     def get_drum_clock_position(self) -> tuple:
         """Return (steps fired so far, current step) written by the audio subprocess."""
