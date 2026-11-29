@@ -70,22 +70,24 @@ _TINE_RING_SECONDS: np.ndarray = np.array([10.0, 6.0, 2.8, 1.2], dtype=np.float3
 # High tines swing less far in front of the pickup
 _TINE_BRIGHT_MIDI: np.ndarray = np.array([36, 60, 84, 108], dtype=np.float32)
 _TINE_BRIGHT_SCALE: np.ndarray = np.array([1.0, 1.0, 0.8, 0.55], dtype=np.float32)
-# The pickup: how far off its centre the tine rests, in pickup widths. The
-# off-centre rest position is what gives the even harmonics.
-_TINE_PICKUP_OFFSET: float = 0.45
+# The pickup: how far off its centre the tine rests, in pickup widths, for a
+# voicing of 0.0 (barky) and 1.0 (warm). The rest position sets how strong the
+# even harmonics are.
+_TINE_PICKUP_BARKY: float = 0.25
+_TINE_PICKUP_WARM: float = 0.85
 _TINE_HARMONICS: int = 8              # most harmonics the pickup tone is built from
 # One swing of the tine, sampled finely enough to find those harmonics
 _TINE_SWING: np.ndarray = np.sin(np.arange(64) * (2.0 * np.pi / 64))
 
 
-def _tine_pickup_harmonics(swings: tuple, count: int) -> np.ndarray:
+def _tine_pickup_harmonics(swings: tuple, count: int, offset: float) -> np.ndarray:
     """The tone of a magnetic pickup for a tine swinging this far, as harmonics.
 
     The pickup senses a bell-shaped field and puts out its rate of change. Row i
     holds the complex amplitudes of harmonics 1 to count for swings[i], turned so
     that the fundamental starts as a sine and scaled to a total strength of one.
     """
-    position = _TINE_PICKUP_OFFSET + np.asarray(swings)[:, None] * _TINE_SWING
+    position = offset + np.asarray(swings)[:, None] * _TINE_SWING
     field = np.fft.rfft(np.exp(-0.5 * position ** 2))[:, 1:count + 1]
     numbers = np.arange(1, count + 1)
     harmonics = field * numbers * 1j ** ((numbers + 1) % 4)
@@ -813,6 +815,8 @@ class SynthEngine:
         self.tine_bark = 0.5
         # "tine" waveform: how loud the hammer and wooden key knock is (0.0-1.0)
         self.tine_knock = 0.5
+        # "tine" waveform: where the tine rests at the pickup, barky (0.0) to warm (1.0)
+        self.tine_voicing = 0.33
         self._tine_rng = np.random.default_rng()   # every knock is a little different
 
         self.cutoff = 2000.0
@@ -2308,7 +2312,9 @@ class SynthEngine:
         level, tink = (np.float32(start[i]) + np.float32(end[i] - start[i]) * ramp
                        for i in (0, 2))
         count = max(1, min(_TINE_HARMONICS, int(0.45 * self.sample_rate / frequency)))
-        first, last = _tine_pickup_harmonics((start[1], end[1]), count)
+        offset = (_TINE_PICKUP_BARKY
+                  + (_TINE_PICKUP_WARM - _TINE_PICKUP_BARKY) * self.tine_voicing)
+        first, last = _tine_pickup_harmonics((start[1], end[1]), count, offset)
 
         increments = np.array([frequency, frequency * _TINE_STRIKE_RATIO],
                               dtype=np.float32) * np.float32(2.0 * np.pi / self.sample_rate)
@@ -3028,6 +3034,8 @@ class SynthEngine:
                             self.partial_decay_target = float(v)
                         elif k == 'tine_bark':       self.tine_bark = float(v)
                         elif k == 'tine_knock':      self.tine_knock = float(v)
+                        elif k == 'tine_voicing':
+                            self.tine_voicing = min(1.0, max(0.0, float(v)))
                         elif k == 'filter_drive':    self.filter_drive_target    = float(v)
                         elif k == 'filter_routing':  self.filter_routing         = v
                         elif k == 'attack':          self.attack_target  = float(v)
@@ -5322,6 +5330,7 @@ class SynthEngine:
             "vel_depth":      self.vel_depth_target,
             "tine_bark":      self.tine_bark,
             "tine_knock":     self.tine_knock,
+            "tine_voicing":   self.tine_voicing,
             "attack":         self.attack,
             "decay":          self.decay,
             "sustain":        self.sustain,

@@ -6,6 +6,7 @@
   "partial_decay": 0.5,
   "tine_bark": 0.5,
   "tine_knock": 0.5,
+  "tine_voicing": 0.33,
   "amp_level": 0.95,
   "cutoff": 700.0,
   "hpf_cutoff": 20.0,

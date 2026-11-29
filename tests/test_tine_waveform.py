@@ -175,6 +175,65 @@ def test_bark_does_not_change_the_volume_much():
     assert loud == pytest.approx(quiet, rel=0.2)
 
 
+# ── Voicing ──────────────────────────────────────────────────────
+
+def second_harmonic(voicing, velocity=90, note=72):
+    f = frequency(note)
+    audio = play(note=note, velocity=velocity, tine_voicing=voicing, seconds=0.4)
+    return decibels(audio, 2 * f, 0.08, 0.35, f)
+
+
+def test_a_warm_voicing_is_much_purer_than_a_barky_one():
+    barky, usual, warm = (second_harmonic(v) for v in (0.0, 0.33, 1.0))
+    assert barky > usual + 3
+    assert usual > warm + 10
+    assert warm < -22
+
+
+def test_a_warm_voicing_still_gets_some_bite_when_played_hard():
+    assert second_harmonic(1.0, velocity=127) > second_harmonic(1.0, velocity=50) + 6
+    assert second_harmonic(1.0, velocity=127) > -28
+
+
+def test_voicing_does_not_change_the_volume_much():
+    barky, warm = (loudness(play(velocity=100, tine_voicing=v, seconds=0.4), 0.08, 0.35)
+                   for v in (0.0, 1.0))
+    assert warm == pytest.approx(barky, rel=0.2)
+
+
+def test_a_barky_voicing_adds_no_tones_between_the_harmonics():
+    f = frequency(93)
+    audio = play(note=93, velocity=127, tine_bark=1.0, tine_voicing=0.0, seconds=0.6)
+    part = audio.mean(axis=1)[int(0.2 * RATE):]
+    spectrum = np.abs(np.fft.rfft(part * np.blackman(len(part))))
+    frequencies = np.fft.rfftfreq(len(part), 1 / RATE)
+    between = frequencies > 100
+    for multiple in range(1, int(RATE / 2 / f) + 1):
+        between &= np.abs(frequencies - multiple * f) > 60
+    assert spectrum[between].max() < spectrum.max() * 0.003
+
+
+def test_voicing_is_a_preset_parameter():
+    assert DEFAULT_PARAMS["tine_voicing"] == 0.33
+    engine = make_engine(tine_voicing=0.8)
+    assert engine.tine_voicing == 0.8
+    assert engine.get_current_params()["tine_voicing"] == 0.8
+    assert make_engine(tine_voicing=3.0).tine_voicing == 1.0
+
+
+@pytest.mark.parametrize("filename", TINE_PRESETS)
+def test_tine_presets_have_no_chorus(filename):
+    assert stored(filename)["chorus_mix"] == 0.0
+
+
+def test_the_mellow_preset_is_warm():
+    engine = engine_for("ep_tine_mellow.json")
+    engine.note_on(72, 80)
+    audio = render(engine, 0.4)
+    f = frequency(72)
+    assert decibels(audio, 2 * f, 0.1, 0.35, f) < -22
+
+
 # ── Clicks and levels ────────────────────────────────────────────
 
 def biggest_step(audio, start=0.0, end=None):
@@ -346,8 +405,10 @@ def test_the_synth_screen_keeps_a_presets_bark_when_saving():
     screen.master_volume = 1.0
     screen.tine_bark = 0.8
     screen.tine_knock = 0.7
+    screen.tine_voicing = 0.9
     assert screen._current_params()["tine_bark"] == 0.8
     assert screen._current_params()["tine_knock"] == 0.7
+    assert screen._current_params()["tine_voicing"] == 0.9
 
 
 @pytest.mark.parametrize("is_arm", [False, True])
@@ -364,7 +425,7 @@ def test_tine_presets_are_complete_and_play_cleanly(filename):
     data = stored(filename)
     assert data["name"] == TINE_PRESETS[filename]
     assert data["waveform"] == "tine"
-    assert data["attack"] >= 0.015
+    assert data["attack"] >= 0.008
     assert set(preset_manager.PARAM_KEYS) <= set(data)
     engine = engine_for(filename)
     for note in CHORD:

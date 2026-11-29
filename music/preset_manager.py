@@ -77,6 +77,7 @@ DEFAULT_PARAMS: dict = {
     "partial_decay": 0.5,
     "tine_bark": 0.5,     # growl of the "tine" electric piano waveform (0.0-1.0)
     "tine_knock": 0.5,    # hammer and wooden key knock of the "tine" waveform (0.0-1.0)
+    "tine_voicing": 0.33,  # "tine" pickup position, barky (0.0) to warm (1.0)
     "amp_level": 0.95,
     "cutoff": 2000.0,
     "hpf_cutoff": 20.0,

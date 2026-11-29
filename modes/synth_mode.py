@@ -414,6 +414,7 @@ class SynthMode(Widget):
         self.partial_decay = params.get("partial_decay", 0.5)
         self.tine_bark = params.get("tine_bark", 0.5)
         self.tine_knock = params.get("tine_knock", 0.5)
+        self.tine_voicing = params.get("tine_voicing", 0.33)
         self.sine_mix   = params.get("sine_mix", 0.0)
         self.octave     = params["octave"]
         self.amp_level  = params["amp_level"]
@@ -2097,6 +2098,7 @@ class SynthMode(Widget):
         self.partial_decay = params.get("partial_decay", self.partial_decay)
         self.tine_bark     = params.get("tine_bark",     self.tine_bark)
         self.tine_knock    = params.get("tine_knock",    self.tine_knock)
+        self.tine_voicing  = params.get("tine_voicing",  self.tine_voicing)
         self.amp_level  = params.get("amp_level", self.amp_level)
         self.cutoff        = params.get("cutoff",        self.cutoff)
         self.hpf_cutoff    = params.get("hpf_cutoff",    self.hpf_cutoff)
@@ -2160,6 +2162,7 @@ class SynthMode(Widget):
             partial_decay=self.partial_decay,
             tine_bark=self.tine_bark,
             tine_knock=self.tine_knock,
+            tine_voicing=self.tine_voicing,
             sine_mix=self.sine_mix,
             amp_level=self.amp_level,
             master_volume=self.master_volume,
@@ -2215,6 +2218,7 @@ class SynthMode(Widget):
             "partial_decay":   self.partial_decay,
             "tine_bark":       self.tine_bark,
             "tine_knock":      self.tine_knock,
+            "tine_voicing":    self.tine_voicing,
             "amp_level":       self.amp_level,
             "master_volume":   self.master_volume,
             "cutoff":          self.cutoff,
