@@ -52,13 +52,13 @@ A full 64-voice polyphonic synthesizer (desktop) with real-time MIDI playback:
 
 **Synthesis Architecture**:
 - **Dual Rank per Voice**: Two independent synthesis paths per note (Rank I & II)
-- **Oscillators**: Sine, Square, Sawtooth, Triangle, Semi-Circle, Pointy, and Piano String waveforms with PolyBLEP anti-aliasing and 4× internal oversampling
+- **Oscillators**: Sine, Square, Sawtooth, Triangle, Semi-Circle, Pointy, and Piano String waveforms with PolyBLEP anti-aliasing and 4× internal oversampling; on the desktop also Tine, an electric piano whose tone follows how hard you play
 - **Dual-Filter Architecture**: MS-20 inspired HPF → LPF series (per rank) with selectable filter routing, soft saturation, per-stage resonance
 - **Sine Reinforcement**: Post-filter sine wave for low-end solidity
 - **Global LFO**: Modulates VCO (pitch), VCF (filter), and VCA (amplitude)
 
 **Synthesis Parameters** (8 sections):
-- **Oscillator**: Waveform (8 types), Octave (-2 to +2), Noise Level, Partial Decay (Piano String only)
+- **Oscillator**: Waveform (8 types, 9 on the desktop), Octave (-2 to +2), Noise Level, Partial Decay (Piano String, and on Tine how fast the brightness fades)
 - **Filter**: HPF/LPF Cutoff & Resonance, Filter Drive (0.5–8.0× pre-filter gain), Filter Routing (HP+LP / BP+LP / NT+LP / LP+LP), Key Tracking
 - **Filter EG**: Independent envelope for filter modulation
 - **Amp EG**: Amplitude envelope (ADSR)

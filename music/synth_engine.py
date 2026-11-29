@@ -56,6 +56,22 @@ _PIANO_B_VALS: np.ndarray = np.array(
 _PIANO_NS: np.ndarray = np.arange(1, _PIANO_N_PARTIALS + 1, dtype=np.float32)
 
 
+# ── Electric piano ("tine") synthesis constants ──────────────────────────────
+# The struck tine's metallic overtone, as a multiple of the note's frequency.
+_TINE_STRIKE_RATIO: float = 7.11
+_TINE_STRIKE_SECONDS: float = 0.045   # time constant of the strike's fall
+_TINE_STRIKE_RISE: float = 0.012      # time constant of the strike's arrival
+# The added harmonics start at this share of their strength and ease in
+_TINE_BLOOM_START: float = 0.35
+_TINE_BLOOM_SECONDS: float = 0.018
+# How long a note rings: time constant in seconds by MIDI note
+_TINE_RING_MIDI: np.ndarray = np.array([28, 48, 72, 96], dtype=np.float32)
+_TINE_RING_SECONDS: np.ndarray = np.array([10.0, 6.0, 2.8, 1.2], dtype=np.float32)
+# High notes get less brightness, which keeps their harmonics below Nyquist
+_TINE_BRIGHT_MIDI: np.ndarray = np.array([36, 60, 84, 108], dtype=np.float32)
+_TINE_BRIGHT_SCALE: np.ndarray = np.array([1.0, 1.0, 0.5, 0.15], dtype=np.float32)
+
+
 class Voice:
     """Individual synthesizer voice with its own oscillator and envelope."""
 
@@ -137,6 +153,10 @@ class Voice:
         # Each element tracks the running phase (radians) of partial n so buffers
         # connect smoothly end-to-end without restarts.
         self.partial_phases: np.ndarray = np.zeros(_PIANO_N_PARTIALS, dtype=np.float32)
+        # "tine" waveform: seconds since the strike, and the (level, brightness,
+        # strike) reached at the end of the last buffer, or None before the first
+        self.tine_time = 0.0
+        self.tine_state: Optional[tuple] = None
 
         # Ladder filter states — 4 integrator stages per rank
         self.filter_state_ladder1: list = [0.0, 0.0, 0.0, 0.0]  # rank 1
@@ -322,6 +342,9 @@ class Voice:
         self.midi_note = midi_note
         self.base_frequency = frequency
         self.frequency = frequency
+        self.tine_time = 0.0
+        if was_silent:
+            self.tine_state = None
         # Use velocity_target for smoothing; velocity_current will ramp toward it.
         # On a fresh (silent) trigger, snap velocity_current immediately so there
         # is no wrong-direction ramp from the stale starting value (1.0 by default).
@@ -414,6 +437,8 @@ class Voice:
         self.last_envelope_level = 0.0
         self.sine_phase = 0.0
         self.partial_phases[:] = 0.0
+        self.tine_time = 0.0
+        self.tine_state = None
         self.onset_samples = 0
         self.feg_time = 0.0
         self.feg_is_releasing = False
@@ -750,6 +775,8 @@ class SynthEngine:
         self.partial_decay_target  = 0.5
         self.partial_decay_current = 0.5
         self.partial_decay_smoothing = 0.85  # ~33 ms lag — matches filter drive feel
+        # "tine" waveform: how much hard playing adds growl (0.0-1.0)
+        self.tine_bark = 0.5
 
         self.cutoff = 2000.0
         self.hpf_cutoff = 20.0
@@ -2203,6 +2230,56 @@ class SynthEngine:
 
         return signal.astype(np.float32)
 
+    # ── Electric piano (tine) synthesis ─────────────────────────────────────
+    def _generate_tine(self, voice, frequency: float, frame_count: int,
+                       brightness_fade: float) -> np.ndarray:
+        """Generate one buffer of a struck tine heard through a pickup.
+
+        A sine body is mixed with a phase-modulated copy whose harmonics grow with
+        how hard the note was struck and then fade; a short inharmonic overtone
+        gives the metallic strike. Low notes ring longer than high ones.
+        brightness_fade (0-1) sets how quickly the added harmonics die away.
+        """
+        note = voice.midi_note if voice.midi_note is not None else 60
+        velocity = float(np.clip(voice.velocity_target, 0.0, 1.0))
+        scale = float(np.interp(note, _TINE_BRIGHT_MIDI, _TINE_BRIGHT_SCALE))
+        strongest = scale * (0.05 + (0.8 + 1.4 * self.tine_bark) * velocity ** 2)
+        fade = float(np.interp(brightness_fade, [0.0, 1.0], [1.8, 0.15]))
+        ring = float(np.interp(note, _TINE_RING_MIDI, _TINE_RING_SECONDS))
+        strike = 0.003 + 0.028 * velocity ** 2
+        if _TINE_STRIKE_RATIO * frequency > 0.45 * self.sample_rate:
+            strike = 0.0
+
+        def state_at(t: float) -> tuple:
+            bloom = 1.0 - (1.0 - _TINE_BLOOM_START) * math.exp(-t / _TINE_BLOOM_SECONDS)
+            arrival = 1.0 - math.exp(-t / _TINE_STRIKE_RISE)
+            return (math.exp(-t / ring),
+                    strongest * bloom * (0.3 + 0.7 * math.exp(-t / fade)),
+                    strike * arrival * math.exp(-t / _TINE_STRIKE_SECONDS))
+
+        start = voice.tine_state or state_at(voice.tine_time)
+        voice.tine_time += frame_count / self.sample_rate
+        end = state_at(voice.tine_time)
+        voice.tine_state = end
+        # Ramp across the buffer, so a new strike on a ringing note cannot step
+        level, index, tink = (
+            np.linspace(a, b, frame_count, endpoint=False, dtype=np.float32)
+            for a, b in zip(start, end)
+        )
+
+        steps = np.arange(frame_count, dtype=np.float32)
+        increments = np.array([frequency, frequency * _TINE_STRIKE_RATIO],
+                              dtype=np.float32) * np.float32(2.0 * np.pi / self.sample_rate)
+        body_phase = voice.partial_phases[0] + increments[0] * steps
+        strike_phase = voice.partial_phases[1] + increments[1] * steps
+        body = np.sin(body_phase)
+        picked_up = np.sin(body_phase + index * body)
+        signal = level * ((picked_up + 0.8 * body) / 1.8 + tink * np.sin(strike_phase))
+
+        voice.partial_phases[:2] = np.mod(
+            voice.partial_phases[:2] + increments * frame_count, np.float32(2.0 * np.pi))
+        return (signal * np.float32(0.85)).astype(np.float32)
+
     def _filter_ladder_process(self, samples: np.ndarray, cutoff: float,
                                prev_states: list, res: float = 0.0,
                                _out: Optional[np.ndarray] = None) -> tuple:
@@ -2854,6 +2931,7 @@ class SynthEngine:
                         elif k == 'partial_decay':
                             self.partial_decay        = float(v)
                             self.partial_decay_target = float(v)
+                        elif k == 'tine_bark':       self.tine_bark = float(v)
                         elif k == 'filter_drive':    self.filter_drive_target    = float(v)
                         elif k == 'filter_routing':  self.filter_routing         = v
                         elif k == 'attack':          self.attack_target  = float(v)
@@ -3313,6 +3391,7 @@ class SynthEngine:
                     _t_eq  = _atk * _lvl / _v_int
                     old_v.envelope_time = min(float(_t_eq), _atk * 0.9999)
                     # FEG restarts fresh on the new note when triggered from release.
+                    old_v.tine_time         = 0.0   # a released tine is struck again
                     old_v.feg_time          = 0.0
                     old_v.feg_is_releasing  = False
                     old_v.feg_release_start = 0.0
@@ -3461,6 +3540,7 @@ class SynthEngine:
                         _t_eq  = _atk * _lvl / _v_int
                         v.envelope_time = min(float(_t_eq), _atk * 0.9999)
                         # FEG restarts fresh on the new note when triggered from release.
+                        v.tine_time         = 0.0   # a released tine is struck again
                         v.feg_time          = 0.0
                         v.feg_is_releasing  = False
                         v.feg_release_start = 0.0
@@ -3653,6 +3733,8 @@ class SynthEngine:
                         ghost_slot._noise_lp_zi = None if best_v._noise_lp_zi is None else best_v._noise_lp_zi.copy()
                         ghost_slot.feg_offset_smooth = best_v.feg_offset_smooth
                         ghost_slot.partial_phases[:] = best_v.partial_phases
+                        ghost_slot.tine_time = best_v.tine_time
+                        ghost_slot.tine_state = best_v.tine_state
                         ghost_slot.drum_env = best_v.drum_env
                         ghost_slot.drum_sound = best_v.drum_sound
                         ghost_slot.drum_gain = best_v.drum_gain
@@ -4169,6 +4251,12 @@ class SynthEngine:
                             v, frame_count, self.partial_decay_current)
                         # Keep v.phase in sync so any crossfade / transition logic
                         # that reads it doesn't see a stale value.
+                        v.phase = float(v.partial_phases[0])
+                    elif self.waveform == "tine":
+                        # Its harmonics are limited by construction, so it is made at the
+                        # output rate; the factor is for the sine sub-oscillator below
+                        oversample_factor = self.OVERSAMPLE_FACTOR if self.ENABLE_OVERSAMPLING else 1
+                        s1 = self._generate_tine(v, f1, frame_count, self.partial_decay_current)
                         v.phase = float(v.partial_phases[0])
                     else:
                         # Generate primary oscillator with optional 2× oversampling.
@@ -5134,6 +5222,7 @@ class SynthEngine:
             "hpf_resonance":  self.hpf_resonance,
             "key_tracking":   self.key_tracking_target,
             "vel_depth":      self.vel_depth_target,
+            "tine_bark":      self.tine_bark,
             "attack":         self.attack,
             "decay":          self.decay,
             "sustain":        self.sustain,

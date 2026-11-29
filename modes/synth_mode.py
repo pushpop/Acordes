@@ -2,6 +2,7 @@
 import collections
 import json
 import math
+import platform
 import random
 import re
 import multiprocessing
@@ -36,10 +37,16 @@ _SECTION_GRID = [
 _FLAT_SECTIONS = [s for row in _SECTION_GRID for s in row]  # linear order
 
 
+# The ARM build is kept as it is; the "tine" waveform is offered on the desktop only
+IS_ARM = platform.machine() in ("armv7l", "aarch64")
+
+
 class SynthMode(Widget):
     """Widget for polyphonic synthesizer interface with preset management."""
 
     can_focus = True
+
+    _IS_ARM = IS_ARM
 
     BINDINGS = [
         # ── Preset navigation (only active when no section is focused) ──────
@@ -328,7 +335,8 @@ class SynthMode(Widget):
     # Discrete range: ("DISCRETE_RANGE", min_int, max_int, attribute_name)
     # Discrete list: ("DISCRETE_LIST", [values_list], attribute_name, None)
     _PARAM_METADATA = {
-        "Wave": ("DISCRETE_LIST", ["pure_sine", "sine", "square", "sawtooth", "triangle", "semicircle", "pointy", "piano_string"], "waveform", None),
+        "Wave": ("DISCRETE_LIST", ["pure_sine", "sine", "square", "sawtooth", "triangle", "semicircle", "pointy", "piano_string"]
+                 + ([] if IS_ARM else ["tine"]), "waveform", None),
         "Noise": ("noise_level", 0.0, 1.0, False),
         "P.Decay": ("partial_decay", 0.0, 1.0, False),
         "Octave": ("DISCRETE_RANGE", -2, 2, "octave"),
@@ -404,6 +412,7 @@ class SynthMode(Widget):
         self.waveform   = params["waveform"]
         self.noise_level   = params.get("noise_level",   0.0)
         self.partial_decay = params.get("partial_decay", 0.5)
+        self.tine_bark = params.get("tine_bark", 0.5)
         self.sine_mix   = params.get("sine_mix", 0.0)
         self.octave     = params["octave"]
         self.amp_level  = params["amp_level"]
@@ -1544,7 +1553,7 @@ class SynthMode(Widget):
     # ── Core param mutators (no focus guard — used by focus dispatch) ─────────
 
     def _do_toggle_waveform(self, way: str = "forward"):
-        order = ["pure_sine", "sine", "square", "sawtooth", "triangle", "semicircle", "pointy", "piano_string"]
+        order = self._waveform_choices()
         delta = 1 if way == "forward" else -1
         self.waveform = order[(order.index(self.waveform) + delta) % len(order)]
         self.synth_engine.update_parameters(waveform=self.waveform)
@@ -1554,6 +1563,12 @@ class SynthMode(Widget):
             self.waveform_shape_display.update(self._fmt_waveform_shape())
         self._mark_dirty()
         self._autosave_state()
+
+    def _waveform_choices(self) -> list:
+        """The waveforms the selector steps through; "tine" is desktop only."""
+        choices = ["pure_sine", "sine", "square", "sawtooth", "triangle", "semicircle",
+                   "pointy", "piano_string"]
+        return choices if self._IS_ARM else choices + ["tine"]
 
     def _do_adjust_noise_level(self, direction: str = "up"):
         """Adjust noise mix level (0.0 - 1.0) with adaptive step size based on repeat frequency."""
@@ -2079,6 +2094,7 @@ class SynthMode(Widget):
         self.octave     = params.get("octave",    self.octave)
         self.noise_level   = params.get("noise_level",   self.noise_level)
         self.partial_decay = params.get("partial_decay", self.partial_decay)
+        self.tine_bark     = params.get("tine_bark",     self.tine_bark)
         self.amp_level  = params.get("amp_level", self.amp_level)
         self.cutoff        = params.get("cutoff",        self.cutoff)
         self.hpf_cutoff    = params.get("hpf_cutoff",    self.hpf_cutoff)
@@ -2140,6 +2156,7 @@ class SynthMode(Widget):
             octave=self.octave,
             noise_level=self.noise_level,
             partial_decay=self.partial_decay,
+            tine_bark=self.tine_bark,
             sine_mix=self.sine_mix,
             amp_level=self.amp_level,
             master_volume=self.master_volume,
@@ -2193,6 +2210,7 @@ class SynthMode(Widget):
             "octave":          self.octave,
             "noise_level":     self.noise_level,
             "partial_decay":   self.partial_decay,
+            "tine_bark":       self.tine_bark,
             "amp_level":       self.amp_level,
             "master_volume":   self.master_volume,
             "cutoff":          self.cutoff,
@@ -3521,6 +3539,8 @@ class SynthMode(Widget):
             [("pure_sine", "PSIN"), ("sine", "SIN"), ("square", "SQR"), ("sawtooth", "SAW")],
             [("triangle", "TRI"), ("semicircle", "SC"), ("pointy", "PT"), ("piano_string", "PSTR")],
         ]
+        if not self._IS_ARM:
+            rows[1].append(("tine", "TINE"))
         lines = []
         for row in rows:
             parts = []
@@ -3547,6 +3567,7 @@ class SynthMode(Widget):
             "semicircle": ("⌢⌢⌢⌢⌢⌢⌢⌢⌢⌢⌢⌢⌢⌢⌢⌢⌢⌢⌢⌢", "#005500"),
             "pointy":        ("∧_∧_∧_∧_∧_∧_∧_∧_∧_∧_", "#005500"),
             "piano_string":  ("♩ ♪ ♫ ♬ ♩ ♪ ♫ ♬ ♩ ♪ ", "#005500"),
+            "tine":          ("∿╲∿╲∿╲∿╲∿╲∿╲∿╲∿╲∿╲∿╲", "#005500"),
         }
         shape_str, color = shapes.get(self.waveform, ("~~~~~~~~~~~~~~~~~~~~", "#005500"))
         inner = self._W

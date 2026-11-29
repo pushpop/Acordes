@@ -1,0 +1,238 @@
+# ABOUTME: Tests the electric piano "tine" waveform: tone, velocity, decay, clicks, UI and presets.
+# ABOUTME: Run with: uv run python -m pytest tests/test_tine_waveform.py -q
+from pathlib import Path
+
+import numpy as np
+import pytest
+from scipy.signal import butter, sosfilt
+
+from modes.synth_mode import SynthMode
+from music import preset_manager
+from music.preset_manager import DEFAULT_PARAMS, PresetManager
+from tests.test_epiano_presets import (
+    CHORD, PRESETS_DIR, RATE, brightness, engine_for, loudness, render, stored,
+)
+from tests.test_voice_regression import make_engine
+
+PLAIN = dict(
+    waveform="tine", cutoff=12000.0, resonance=0.0, key_tracking=0.0,
+    attack=0.008, decay=0.01, sustain=1.0, release=0.12, vel_depth=0.0,
+    partial_decay=0.5, tine_bark=0.5, amp_level=0.9,
+)
+TINE_PRESETS = {
+    "ep_tine_mellow.json": "EP Tine Mellow",
+    "ep_tine_tremolo.json": "EP Tine Tremolo",
+    "ep_tine_bark.json": "EP Tine Bark",
+}
+
+
+def frequency(note):
+    return 440.0 * 2 ** ((note - 69) / 12)
+
+
+def play(note=60, velocity=100, seconds=1.0, **overrides):
+    engine = make_engine(**{**PLAIN, **overrides})
+    engine.note_on(note, velocity)
+    return render(engine, seconds)
+
+
+def level_at(audio, hz, start, end, width=25.0):
+    """The strongest spectrum value near hz between two times."""
+    part = audio.mean(axis=1)[int(start * RATE):int(end * RATE)]
+    spectrum = np.abs(np.fft.rfft(part * np.hanning(len(part))))
+    frequencies = np.fft.rfftfreq(len(part), 1 / RATE)
+    return float(spectrum[np.abs(frequencies - hz) <= width].max())
+
+
+def decibels(audio, hz, start, end, reference):
+    return 20 * np.log10(level_at(audio, hz, start, end) / level_at(audio, reference, start, end) + 1e-9)
+
+
+# ── Tone ─────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("note", [36, 60, 84])
+def test_the_note_is_audible_at_its_own_pitch(note):
+    audio = play(note=note)
+    assert np.isfinite(audio).all()
+    assert np.abs(audio).max() > 0.1
+    part = audio.mean(axis=1)[RATE // 2:]
+    spectrum = np.abs(np.fft.rfft(part * np.hanning(len(part))))
+    strongest = np.fft.rfftfreq(len(part), 1 / RATE)[spectrum.argmax()]
+    assert strongest == pytest.approx(frequency(note), rel=0.02)
+
+
+def test_playing_harder_changes_the_tone_not_only_the_volume():
+    soft, hard = (play(velocity=v, seconds=0.4) for v in (30, 125))
+    f = frequency(60)
+    assert decibels(hard, 2 * f, 0.05, 0.3, f) > decibels(soft, 2 * f, 0.05, 0.3, f) + 15
+    assert brightness(hard, 0.05, 0.3) > brightness(soft, 0.05, 0.3) * 1.15
+
+
+def test_a_hard_note_has_a_strong_second_harmonic():
+    audio = play(velocity=125, seconds=0.4)
+    f = frequency(60)
+    assert decibels(audio, 2 * f, 0.05, 0.3, f) > -12
+
+
+def test_the_brightness_fades_while_the_note_is_held():
+    audio = play(velocity=120, seconds=2.0)
+    assert brightness(audio, 0.05, 0.25) > brightness(audio, 1.6, 1.9) * 1.15
+
+
+def test_a_gentle_metallic_strike_sounds_only_at_the_start():
+    audio = play(velocity=120, seconds=1.0)
+    f = frequency(60)
+    tink = 7.11 * f
+    assert -48 < decibels(audio, tink, 0.01, 0.05, f) < -32
+    assert decibels(audio, tink, 0.6, 0.9, f) < -50
+
+
+def edge(audio, start, end):
+    """The share of the level between two times that lies well above the note."""
+    mono = audio.mean(axis=1)
+    cut = butter(4, 5 * frequency(60), "highpass", fs=RATE, output="sos")
+    first, last = int(start * RATE), int(end * RATE)
+    high = sosfilt(cut, mono)[first:last]
+    return float(np.sqrt(np.mean(high ** 2) / np.mean(mono[first:last] ** 2)))
+
+
+def test_the_brightness_eases_in_instead_of_snapping():
+    audio = play(velocity=120, seconds=0.2)
+    assert edge(audio, 0.002, 0.010) < edge(audio, 0.025, 0.045) * 0.8
+
+
+def test_low_notes_ring_longer_than_high_notes():
+    kept = []
+    for note in (36, 60, 90):
+        audio = play(note=note, seconds=2.5)
+        kept.append(loudness(audio, 2.0, 2.5) / loudness(audio, 0.05, 0.3))
+    assert kept[0] > kept[1] * 1.2 > kept[2] * 1.44
+    assert kept[0] > 0.6 and kept[2] < 0.35
+
+
+def test_partial_decay_sets_how_fast_the_brightness_fades():
+    slow, fast = (brightness(play(velocity=120, partial_decay=p, seconds=0.8), 0.45, 0.7)
+                  for p in (0.0, 1.0))
+    assert slow > fast * 1.1
+
+
+def test_bark_makes_the_tone_brighter():
+    dull, bright = (brightness(play(velocity=110, tine_bark=b, seconds=0.4), 0.05, 0.3)
+                    for b in (0.0, 1.0))
+    assert bright > dull * 1.25
+
+
+def test_very_high_notes_stay_clean():
+    audio = play(note=100, velocity=127, tine_bark=1.0, seconds=0.5)
+    f = frequency(100)
+    part = audio.mean(axis=1)[RATE // 10:]
+    spectrum = np.abs(np.fft.rfft(part * np.hanning(len(part))))
+    frequencies = np.fft.rfftfreq(len(part), 1 / RATE)
+    below = (frequencies > 100) & (frequencies < f * 0.9)
+    assert spectrum[below].max() < spectrum.max() * 0.01
+
+
+# ── Clicks and levels ────────────────────────────────────────────
+
+def biggest_step(audio, start=0.0, end=None):
+    part = audio[int(start * RATE):None if end is None else int(end * RATE)]
+    return float(np.abs(np.diff(part, axis=0)).max())
+
+
+def test_playing_a_released_note_again_does_not_click():
+    engine = make_engine(**PLAIN)
+    engine.note_on(60, 110)
+    first = render(engine, 1.5)
+    engine.note_off(60)
+    released = render(engine, 0.05)
+    engine.note_on(60, 110)
+    joined = np.concatenate([first, released, render(engine, 0.3)])
+    assert biggest_step(joined, 1.54, 1.65) <= biggest_step(first, 0.0, 0.2) * 1.3
+
+
+def test_striking_a_held_mono_note_again_does_not_click():
+    engine = make_engine(**{**PLAIN, "voice_type": "mono"})
+    engine.note_on(60, 110)
+    first = render(engine, 1.5)
+    engine.note_on(60, 110)
+    joined = np.concatenate([first, render(engine, 0.5)])
+    assert biggest_step(joined, 1.45, 1.6) <= biggest_step(first, 0.0, 0.2) * 1.3
+
+
+def test_releasing_a_note_stops_it():
+    engine = make_engine(**PLAIN)
+    engine.note_on(60, 100)
+    render(engine, 0.5)
+    engine.note_off(60)
+    assert np.abs(render(engine, 2.0)[-RATE // 4:]).max() < 0.002
+
+
+def test_every_new_note_starts_with_a_fresh_strike():
+    engine = make_engine(**PLAIN)
+    strikes = []
+    for _ in range(3):
+        engine.note_on(60, 120)
+        note = render(engine, 0.5)
+        strikes.append(brightness(note, 0.02, 0.2))
+        assert strikes[-1] > brightness(note, 0.3, 0.45) * 1.07
+        engine.note_off(60)
+        render(engine, 2.0)
+    assert strikes[2] == pytest.approx(strikes[1], rel=0.05)
+
+
+@pytest.mark.parametrize("sine_mix", [0.0, 0.5])
+def test_the_sine_mix_control_works_with_tine(sine_mix):
+    assert np.abs(play(sine_mix=sine_mix, seconds=0.2)).max() > 0.1
+
+
+# ── Parameters, screen and presets ───────────────────────────────
+
+def test_bark_is_a_preset_parameter():
+    assert DEFAULT_PARAMS["tine_bark"] == 0.5
+    engine = make_engine(tine_bark=0.8)
+    assert engine.tine_bark == 0.8
+    assert engine.get_current_params()["tine_bark"] == 0.8
+
+
+@pytest.mark.parametrize("is_arm, offered", [(False, True), (True, False)])
+def test_the_waveform_is_offered_on_the_desktop_only(monkeypatch, is_arm, offered):
+    monkeypatch.setattr(SynthMode, "_IS_ARM", is_arm)
+    screen = SynthMode.__new__(SynthMode)
+    screen.waveform = "tine"
+    assert ("tine" in screen._waveform_choices()) is offered
+    assert ("TINE" in screen._fmt_waveform()) is offered
+
+
+def test_the_synth_screen_keeps_a_presets_bark_when_saving():
+    screen = SynthMode.__new__(SynthMode)
+    for name in preset_manager.PARAM_KEYS:
+        setattr(screen, name, DEFAULT_PARAMS[name])
+    screen.master_volume = 1.0
+    screen.tine_bark = 0.8
+    assert screen._current_params()["tine_bark"] == 0.8
+
+
+@pytest.mark.parametrize("is_arm", [False, True])
+def test_tine_presets_are_listed_on_the_desktop_only(monkeypatch, is_arm):
+    monkeypatch.setattr(preset_manager, "IS_ARM", is_arm)
+    manager = PresetManager(PRESETS_DIR)
+    listed = {name for name in TINE_PRESETS if manager.find_index_by_filename(name) >= 0}
+    assert listed == (set() if is_arm else set(TINE_PRESETS))
+    assert manager.find_index_by_filename("ep_mk1_mellow.json") >= 0
+
+
+@pytest.mark.parametrize("filename", TINE_PRESETS)
+def test_tine_presets_are_complete_and_play_cleanly(filename):
+    data = stored(filename)
+    assert data["name"] == TINE_PRESETS[filename]
+    assert data["waveform"] == "tine"
+    assert data["attack"] >= 0.015
+    assert set(preset_manager.PARAM_KEYS) <= set(data)
+    engine = engine_for(filename)
+    for note in CHORD:
+        engine.note_on(note, 127)
+    audio = render(engine, 1.0)
+    assert 0.3 < np.abs(audio).max() < 0.99
+    for note in CHORD:
+        engine.note_off(note)
+    assert np.abs(render(engine, 2.5)[-RATE // 4:]).max() < 0.002

@@ -1,9 +1,14 @@
 """Synth preset manager — load, save, and cycle through presets."""
 import json
+import platform
 import random
 import re
 from pathlib import Path
 from typing import Optional
+
+# The ARM build is kept as it is: presets that need newer sounds are not offered there.
+IS_ARM = platform.machine() in ("armv7l", "aarch64")
+_DESKTOP_ONLY_WAVEFORMS = {"tine"}
 
 # Built-in preset filenames — always shown first, sorted alphabetically.
 # Any file NOT in this set is treated as a user preset and appended in
@@ -70,6 +75,7 @@ DEFAULT_PARAMS: dict = {
     "octave": 0,
     "noise_level": 0.0,
     "partial_decay": 0.5,
+    "tine_bark": 0.5,     # growl of the "tine" electric piano waveform (0.0-1.0)
     "amp_level": 0.95,
     "cutoff": 2000.0,
     "hpf_cutoff": 20.0,
@@ -243,6 +249,8 @@ class PresetManager:
             try:
                 with open(path, "r", encoding="utf-8") as f:
                     data = json.load(f)
+                if IS_ARM and data.get("waveform") in _DESKTOP_ONLY_WAVEFORMS:
+                    continue
                 name = data.get("name", path.stem.replace("_", " ").title())
                 origin = "built-in" if path.name in _BUILTIN_FILENAMES else "user"
                 presets.append(Preset(name=name, filename=path.name, params=data, origin=origin))
