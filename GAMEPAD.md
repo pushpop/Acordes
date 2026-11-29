@@ -140,6 +140,7 @@ The tables describe the desktop version. The Raspberry Pi differences are listed
 | **Undo** | B (BACK) | Undo the last row randomize, row clear or pattern erase (not single step changes) |
 | **Play/Stop Sequencer** | X (ACTION_1) | Start or stop pattern playback |
 | **Randomize Row** | Y (ACTION_2) | Write random steps into the selected drum's row |
+| **Step Velocity** | Left stick up / down | Make the active step under the cursor louder or softer by 10, once per push |
 
 ### Pattern Management
 
@@ -371,6 +372,7 @@ TAMBOR MODE
   Right stick ←/→    → Previous/Next Drum Sound (desktop)
   Right stick ↑      → Fill Selector (desktop)
   Right stick ↓      → Play Fill (desktop)
+  Left stick ↑/↓     → Step Velocity (desktop)
 
 CONFIG MODE
   DPAD_UP/DOWN       → Navigate Within List

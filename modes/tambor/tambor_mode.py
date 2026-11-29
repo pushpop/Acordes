@@ -686,6 +686,7 @@ class TamborMode(Vertical):
         self._triggers_down: set = set()  # triggers pulled and not yet let go
         self._right_stick = [0.0, 0.0]    # last reported horizontal and vertical position
         self._right_stick_used = False    # it has acted and not yet returned to the centre
+        self._left_stick_used = False     # the same for the left stick
         self.drum_rows: list[DrumRow] = []
         self.control_panel: ControlPanel = None
         self.cursor_drum = 0
@@ -981,6 +982,7 @@ class TamborMode(Vertical):
             gp.set_button_callback(GP.BACK, self.action_undo_delete)
             gp.set_axis_callback(GP.AXIS_RX, lambda value: self._gp_right_stick(0, value))
             gp.set_axis_callback(GP.AXIS_RY, lambda value: self._gp_right_stick(1, value))
+            gp.set_axis_callback(GP.AXIS_LY, self._gp_left_stick_vertical)
 
     def _gp_prev_pattern(self):
         """LB: switch to the previous pattern (wraps around)."""
@@ -1043,6 +1045,16 @@ class TamborMode(Vertical):
         else:
             self.action_trigger_fill()
 
+    def _gp_left_stick_vertical(self, value: float):
+        """Up and down change the velocity of the step under the cursor, once per push."""
+        up = value * STICK_UP
+        if abs(up) < self._STICK_RELEASE:
+            self._left_stick_used = False
+        if self._left_stick_used or abs(up) < self._STICK_PUSH:
+            return
+        self._left_stick_used = True
+        self.action_change_velocity(10 if up > 0 else -10)
+
     def _dialog_gamepad(self):
         """The controller a dialog about to open should take over; ARM dialogs leave it alone."""
         if self._IS_ARM:
@@ -1051,6 +1063,7 @@ class TamborMode(Vertical):
         self._triggers_down.clear()
         self._right_stick = [0.0, 0.0]
         self._right_stick_used = False
+        self._left_stick_used = False
         return self.gamepad_handler
 
     def _preload_drums(self):
