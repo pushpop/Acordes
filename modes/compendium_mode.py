@@ -46,7 +46,7 @@ class CompendiumDataManager:
         filepath = self.data_dir / filename
         try:
             if filepath.exists():
-                with open(filepath, 'r') as f:
+                with open(filepath, 'r', encoding='utf-8') as f:
                     return json.load(f)
         except Exception as e:
             print(f"Warning: Could not load {filename}: {e}")
