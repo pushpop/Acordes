@@ -133,6 +133,48 @@ def test_very_high_notes_stay_clean():
     assert spectrum[below].max() < spectrum.max() * 0.01
 
 
+# ── Pickup ───────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("note", [76, 88])
+def test_high_notes_keep_a_pickup_bite_when_played_hard(note):
+    f = frequency(note)
+    audio = play(note=note, velocity=127, seconds=0.4)
+    assert decibels(audio, 2 * f, 0.08, 0.35, f) > -13
+    assert decibels(audio, 3 * f, 0.08, 0.35, f) > -30
+
+
+def test_a_soft_note_is_nearly_pure():
+    f = frequency(60)
+    audio = play(velocity=25, seconds=0.4)
+    assert decibels(audio, 2 * f, 0.08, 0.35, f) < -22
+    assert decibels(audio, 3 * f, 0.08, 0.35, f) < -30
+
+
+def test_a_ringing_note_cleans_up_as_the_swing_shrinks():
+    f = frequency(76)
+    audio = play(note=76, velocity=127, seconds=3.0)
+    assert decibels(audio, 2 * f, 2.6, 2.95, f) < decibels(audio, 2 * f, 0.08, 0.35, f) - 7
+
+
+@pytest.mark.parametrize("note", [60, 84, 93, 100, 108])
+def test_hard_high_notes_add_no_tones_between_the_harmonics(note):
+    f = frequency(note)
+    audio = play(note=note, velocity=127, tine_bark=1.0, seconds=0.6)
+    part = audio.mean(axis=1)[int(0.2 * RATE):]
+    spectrum = np.abs(np.fft.rfft(part * np.blackman(len(part))))
+    frequencies = np.fft.rfftfreq(len(part), 1 / RATE)
+    between = frequencies > 100
+    for multiple in range(1, int(RATE / 2 / f) + 1):
+        between &= np.abs(frequencies - multiple * f) > 60
+    assert spectrum[between].max() < spectrum.max() * 0.003
+
+
+def test_bark_does_not_change_the_volume_much():
+    quiet, loud = (loudness(play(velocity=110, tine_bark=b, seconds=0.4), 0.08, 0.35)
+                   for b in (0.0, 1.0))
+    assert loud == pytest.approx(quiet, rel=0.2)
+
+
 # ── Clicks and levels ────────────────────────────────────────────
 
 def biggest_step(audio, start=0.0, end=None):

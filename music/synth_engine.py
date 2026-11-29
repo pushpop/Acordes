@@ -67,9 +67,30 @@ _TINE_BLOOM_SECONDS: float = 0.018
 # How long a note rings: time constant in seconds by MIDI note
 _TINE_RING_MIDI: np.ndarray = np.array([28, 48, 72, 96], dtype=np.float32)
 _TINE_RING_SECONDS: np.ndarray = np.array([10.0, 6.0, 2.8, 1.2], dtype=np.float32)
-# High notes get less brightness, which keeps their harmonics below Nyquist
+# High tines swing less far in front of the pickup
 _TINE_BRIGHT_MIDI: np.ndarray = np.array([36, 60, 84, 108], dtype=np.float32)
-_TINE_BRIGHT_SCALE: np.ndarray = np.array([1.0, 1.0, 0.5, 0.15], dtype=np.float32)
+_TINE_BRIGHT_SCALE: np.ndarray = np.array([1.0, 1.0, 0.8, 0.55], dtype=np.float32)
+# The pickup: how far off its centre the tine rests, in pickup widths. The
+# off-centre rest position is what gives the even harmonics.
+_TINE_PICKUP_OFFSET: float = 0.45
+_TINE_HARMONICS: int = 8              # most harmonics the pickup tone is built from
+# One swing of the tine, sampled finely enough to find those harmonics
+_TINE_SWING: np.ndarray = np.sin(np.arange(64) * (2.0 * np.pi / 64))
+
+
+def _tine_pickup_harmonics(swings: tuple, count: int) -> np.ndarray:
+    """The tone of a magnetic pickup for a tine swinging this far, as harmonics.
+
+    The pickup senses a bell-shaped field and puts out its rate of change. Row i
+    holds the complex amplitudes of harmonics 1 to count for swings[i], turned so
+    that the fundamental starts as a sine and scaled to a total strength of one.
+    """
+    position = _TINE_PICKUP_OFFSET + np.asarray(swings)[:, None] * _TINE_SWING
+    field = np.fft.rfft(np.exp(-0.5 * position ** 2))[:, 1:count + 1]
+    numbers = np.arange(1, count + 1)
+    harmonics = field * numbers * 1j ** ((numbers + 1) % 4)
+    strength = np.sqrt(np.sum(np.abs(harmonics) ** 2, axis=1, keepdims=True))
+    return (harmonics / (strength + 1e-12)).astype(np.complex64)
 # The knock of the hammer and wooden key
 _TINE_KNOCK_SECONDS: float = 0.06
 # (frequency in Hz, time constant in seconds, strength) of the wood's two resonances
@@ -2251,16 +2272,17 @@ class SynthEngine:
                        brightness_fade: float) -> np.ndarray:
         """Generate one buffer of a struck tine heard through a pickup.
 
-        A sine body is mixed with a phase-modulated copy whose harmonics grow with
-        how hard the note was struck and then fade; a short inharmonic overtone
-        gives the metallic strike and a brief knock the hammer and wooden key.
-        Low notes ring longer than high ones.
-        brightness_fade (0-1) sets how quickly the added harmonics die away.
+        The harder the strike, the further the tine swings in front of the pickup
+        and the more harmonics it produces; as the swing shrinks the tone cleans
+        up. A short inharmonic overtone gives the metallic strike and a brief
+        knock the hammer and wooden key. Low notes ring longer than high ones.
+        brightness_fade (0-1) sets how quickly the swing settles.
+        Only harmonics below Nyquist are built, so high notes add no false tones.
         """
         note = voice.midi_note if voice.midi_note is not None else 60
         velocity = float(np.clip(voice.velocity_target, 0.0, 1.0))
         scale = float(np.interp(note, _TINE_BRIGHT_MIDI, _TINE_BRIGHT_SCALE))
-        strongest = scale * (0.05 + (0.8 + 1.4 * self.tine_bark) * velocity ** 2)
+        strongest = scale * (0.04 + (0.4 + 0.9 * self.tine_bark) * velocity ** 2)
         fade = float(np.interp(brightness_fade, [0.0, 1.0], [1.8, 0.15]))
         ring = float(np.interp(note, _TINE_RING_MIDI, _TINE_RING_SECONDS))
         strike = 0.003 + 0.028 * velocity ** 2
@@ -2281,19 +2303,31 @@ class SynthEngine:
         end = state_at(voice.tine_time)
         voice.tine_state = end
         # Ramp across the buffer, so a new strike on a ringing note cannot step
-        level, index, tink = (
-            np.linspace(a, b, frame_count, endpoint=False, dtype=np.float32)
-            for a, b in zip(start, end)
-        )
-
         steps = np.arange(frame_count, dtype=np.float32)
+        ramp = steps / np.float32(frame_count)
+        level, tink = (np.float32(start[i]) + np.float32(end[i] - start[i]) * ramp
+                       for i in (0, 2))
+        count = max(1, min(_TINE_HARMONICS, int(0.45 * self.sample_rate / frequency)))
+        first, last = _tine_pickup_harmonics((start[1], end[1]), count)
+
         increments = np.array([frequency, frequency * _TINE_STRIKE_RATIO],
                               dtype=np.float32) * np.float32(2.0 * np.pi / self.sample_rate)
         body_phase = voice.partial_phases[0] + increments[0] * steps
         strike_phase = voice.partial_phases[1] + increments[1] * steps
-        body = np.sin(body_phase)
-        picked_up = np.sin(body_phase + index * body)
-        signal = level * ((picked_up + 0.8 * body) / 1.8 + tink * np.sin(strike_phase))
+        # Harmonics too faint to hear are left out, which saves work on soft notes
+        audible = np.nonzero(np.maximum(np.abs(first), np.abs(last)) > 0.003)[0]
+        count = int(audible[-1]) + 1 if len(audible) else 1
+        # Horner's rule gives the sum of c[n] * turn**n with one multiply per harmonic,
+        # for the tone at the start and at the end of the buffer together
+        turn = np.empty(frame_count, dtype=np.complex64)
+        turn.real, turn.imag = np.cos(body_phase), np.sin(body_phase)
+        tones = np.zeros((2, frame_count), dtype=np.complex64)
+        for n in range(count - 1, -1, -1):
+            tones[0] += first[n]
+            tones[1] += last[n]
+            tones *= turn
+        picked_up = tones[0].real + ramp * (tones[1].real - tones[0].real)
+        signal = level * (0.9 * picked_up + tink * np.sin(strike_phase))
 
         voice.partial_phases[:2] = np.mod(
             voice.partial_phases[:2] + increments * frame_count, np.float32(2.0 * np.pi))
