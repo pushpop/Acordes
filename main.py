@@ -191,6 +191,7 @@ class TamborHelpBar(Static):
         line2 = "R: Random | F: Fill | C: Clear | T: PRE-SCALE | N: Pattern | +/-: Steps"
         from modes.tambor.tambor_mode import IS_ARM
         if not IS_ARM:
+            line1 += " | V: Velocity"
             # The backslash keeps the bracket from being read as markup
             line2 += " | \\[ ]: Sample | ^Z: Undo | ,/.: Tempo | G: Play Fill"
         return f"{line1}\n{line2}"

@@ -139,6 +139,7 @@ A comprehensive music theory reference hub:
 - **10 Drum Rows** (desktop): Kick, Snare, Hi-Hats (closed/open), Clap, Toms (high/mid/low), Ride and Rim; Raspberry Pi has the first 8
 - **909-Style Kit** (desktop): generated in code, with alternative sounds per drum (`[` and `]`) and an editor (`E`) for tune, attack, decay, tone, drive and level; Raspberry Pi uses synthesizer drum sounds
 - **64 Pattern Slots**: Save and recall your drum patterns
+- **Step Velocity** (desktop): `Shift+Up` / `Shift+Down` change the step under the cursor by 10 (1 to 127) and `V` cycles soft (60), normal (100) and accent (127); soft steps are drawn dim, accents red, and the status bar shows the value
 - **PRE-SCALE** (desktop): `T` sets 1, 2, 4, 8 or 16 steps per beat, saved with each pattern
 - **16 Fill Patterns**: Built-in fills with dynamic expansion; on the desktop `F` chooses a pattern's fill and `G` (or the right stick down) plays it once from the next cycle
 - **Controls**: Mute/solo, humanization, timing modes (straight/swing/shuffle)

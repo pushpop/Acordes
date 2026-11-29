@@ -82,6 +82,15 @@ class GridCell(Static):
         border: inner #FF5900;
     }
 
+    /* An active step below or above the normal velocity range */
+    GridCell.active.soft {
+        border: inner #7A2E00;
+    }
+
+    GridCell.active.accent {
+        border: inner #FF0000;
+    }
+
     GridCell.focused {
         border: inner #FFFF00;
         text-style: bold;
@@ -103,11 +112,16 @@ class GridCell(Static):
     }
     """
 
-    def __init__(self, step: int, drum: int):
+    _SOFT_BELOW = 85      # velocities under this are drawn as soft
+    _ACCENT_FROM = 115    # velocities from this up are drawn as accents
+
+    def __init__(self, step: int, drum: int, show_level: bool = False):
         super().__init__("")
         self.step = step
         self.drum = drum
         self.is_active = False
+        self.velocity = 100
+        self.show_level = show_level
         self._set_measure_class()
 
     def _set_measure_class(self):
@@ -131,7 +145,20 @@ class GridCell(Static):
             self.add_class("active")
         else:
             self.remove_class("active")
+        if self.show_level:
+            self.set_class(self.is_active and self.velocity < self._SOFT_BELOW, "soft")
+            self.set_class(self.is_active and self.velocity >= self._ACCENT_FROM, "accent")
         self.update("")
+
+    def set_step(self, data):
+        """Show a pattern step, given as a step dict or a bare on/off value."""
+        if isinstance(data, dict):
+            self.is_active = data.get("active", False)
+            self.velocity = data.get("velocity", 100)
+        else:
+            self.is_active = bool(data)
+            self.velocity = 100
+        self.update_display()
 
     def toggle(self):
         """Toggle the active state."""
@@ -257,8 +284,10 @@ class DrumRow(Static):
     }
     """
 
-    def __init__(self, drum_name: str, drum_index: int, num_steps: int = 16, pattern_data: list = None):
+    def __init__(self, drum_name: str, drum_index: int, num_steps: int = 16, pattern_data: list = None,
+                 show_levels: bool = False):
         super().__init__()
+        self.show_levels = show_levels  # draw active steps by their velocity
         self.drum_name = drum_name
         self.drum_index = drum_index
         self.num_steps = max(2, min(32, num_steps))  # Clamp to valid range
@@ -288,17 +317,12 @@ class DrumRow(Static):
 
         with Horizontal(id="drum-steps"):
             for step in range(self.num_steps):
-                cell = GridCell(step, self.drum_index)
+                cell = GridCell(step, self.drum_index, self.show_levels)
                 self.cells.append(cell)
 
                 # Set cell active state from pattern_data if available
                 if self.pattern_data and step < len(self.pattern_data):
-                    step_data = self.pattern_data[step]
-                    if isinstance(step_data, dict):
-                        cell.is_active = step_data.get("active", False)
-                    else:
-                        cell.is_active = bool(step_data)
-                    cell.update_display()
+                    cell.set_step(self.pattern_data[step])
 
                 yield cell
 
@@ -312,15 +336,8 @@ class DrumRow(Static):
     def set_pattern(self, pattern: list):
         """Set the pattern for this drum from a list of step dicts."""
         for step, cell in enumerate(self.cells):
-            if step < len(pattern):
-                # Handle both dict and bool formats for backward compatibility
-                if isinstance(pattern[step], dict):
-                    cell.is_active = pattern[step].get("active", False)
-                else:
-                    cell.is_active = bool(pattern[step])
-            else:
-                cell.is_active = False
-            cell.update_display()
+            # Handles both dict and bool formats for backward compatibility
+            cell.set_step(pattern[step] if step < len(pattern) else False)
 
     def set_step_count(self, num_steps: int, pattern: list):
         """Add or remove step cells so the row shows num_steps steps of pattern."""
@@ -332,7 +349,8 @@ class DrumRow(Static):
         while len(self.cells) > self.num_steps:
             self.cells.pop().remove()
 
-        added = [GridCell(step, self.drum_index) for step in range(len(self.cells), self.num_steps)]
+        added = [GridCell(step, self.drum_index, self.show_levels)
+                 for step in range(len(self.cells), self.num_steps)]
         if added:
             self.cells.extend(added)
             self.query_one("#drum-steps").mount(*added)
@@ -585,6 +603,9 @@ class TamborMode(Vertical):
         Binding("left", "move_step_left", "Left", show=False, priority=ARROWS_FIRST),
         Binding("right", "move_step_right", "Right", show=False, priority=ARROWS_FIRST),
         Binding("enter", "toggle_step", "Toggle Step", show=False),
+        Binding("shift+up", "change_velocity(10)", "Velocity +", show=False, priority=ARROWS_FIRST),
+        Binding("shift+down", "change_velocity(-10)", "Velocity -", show=False, priority=ARROWS_FIRST),
+        Binding("v", "cycle_velocity", "Velocity Level", show=False),
         Binding("space", "toggle_playback", "Play/Stop", show=False),
         Binding("p", "toggle_playback", "Play/Stop", show=False),
         Binding("t", "cycle_pre_scale", "PRE-SCALE", show=False),
@@ -630,6 +651,7 @@ class TamborMode(Vertical):
     }
     """
 
+    _VELOCITY_LEVELS = (60, 100, 127)  # soft, normal, accent
     _MIN_BPM = 50           # the range the metronome offers
     _MAX_BPM = 300
     _TRIGGER_RELEASE = 0.3  # a trigger below this has been let go
@@ -794,7 +816,8 @@ class TamborMode(Vertical):
             pattern_data = None
             if self.patterns[self.current_pattern] is not None and drum_idx < len(self.patterns[self.current_pattern]):
                 pattern_data = self.patterns[self.current_pattern][drum_idx]
-            row = DrumRow(drum_name, drum_idx, num_steps=self.current_step_count, pattern_data=pattern_data)
+            row = DrumRow(drum_name, drum_idx, num_steps=self.current_step_count, pattern_data=pattern_data,
+                          show_levels=not self._IS_ARM)
             row.set_class(not self._IS_ARM, "compact")
             self.drum_rows.append(row)
             yield row
@@ -1108,12 +1131,50 @@ class TamborMode(Vertical):
                     # Mark pattern as dirty - will be auto-saved in 5 seconds
                     # (don't save immediately so asterisk is visible to user)
                     self._mark_pattern_dirty(self.current_pattern)
+                    if not self._IS_ARM:
+                        self._update_focus_label()  # it shows the velocity of active steps
         elif self.cursor_focus == "mute":
             # Toggle mute for current drum
             self.action_toggle_mute()
         elif self.cursor_focus == "solo":
             # Toggle solo for current drum
             self.action_toggle_solo()
+
+    def _focused_active_step(self) -> Optional[Dict[str, Any]]:
+        """The active step under the cursor, or None."""
+        pattern = self.patterns[self.current_pattern]
+        if self.cursor_focus != "grid" or not pattern or self.cursor_drum >= len(pattern):
+            return None
+        steps = pattern[self.cursor_drum]
+        if self.cursor_step >= len(steps) or not steps[self.cursor_step].get("active", False):
+            return None
+        return steps[self.cursor_step]
+
+    def action_change_velocity(self, amount: int):
+        """Make the step under the cursor louder or softer (desktop only)."""
+        step = self._focused_active_step()
+        if step is not None:
+            self._set_velocity(step, step.get("velocity", 100) + amount)
+
+    def action_cycle_velocity(self):
+        """Move the step under the cursor to the next velocity level up, wrapping to soft."""
+        step = self._focused_active_step()
+        if step is None:
+            return
+        velocity = step.get("velocity", 100)
+        louder = [level for level in self._VELOCITY_LEVELS if level > velocity]
+        self._set_velocity(step, louder[0] if louder else self._VELOCITY_LEVELS[0])
+
+    def _set_velocity(self, step: Dict[str, Any], velocity: int):
+        """Store and show a new velocity for the step under the cursor."""
+        velocity = max(1, min(127, velocity))
+        if self._IS_ARM or velocity == step.get("velocity", 100):
+            return
+        step["velocity"] = velocity
+        if self.cursor_drum < len(self.drum_rows):
+            self.drum_rows[self.cursor_drum].cells[self.cursor_step].set_step(step)
+        self._mark_pattern_dirty(self.current_pattern)
+        self._update_focus_label()
 
     def _start_update_timer(self) -> None:
         """Start the sequencer update timer if not already running."""
@@ -2021,6 +2082,9 @@ class TamborMode(Vertical):
             # Generate focus info based on cursor_focus
             if self.cursor_focus == "grid":
                 focus_info = f"Step {self.cursor_step + 1:02d}"
+                step = None if self._IS_ARM else self._focused_active_step()
+                if step is not None:
+                    focus_info += f" Vel {step.get('velocity', 100)}"
             elif self.cursor_focus == "mute":
                 focus_info = "Mute"
             elif self.cursor_focus == "solo":
