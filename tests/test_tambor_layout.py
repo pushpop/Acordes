@@ -1,8 +1,11 @@
 # ABOUTME: Tests that Tambor's status bar and a 32-step grid fit a 120-column desktop terminal.
 # ABOUTME: Run with: uv run python -m pytest tests/test_tambor_layout.py -q
 import pytest
+from textual.geometry import Region
 
+from main import TamborHelpBar
 from modes.tambor.tambor_mode import GridCell, TamborMode
+from tests.test_tambor_gamepad import run_with_pad
 from tests.test_tambor_timing import isolated_cwd, run_screen  # noqa: F401
 
 NARROW = (120, 50)
@@ -99,3 +102,17 @@ def test_arm_tambor_keeps_its_layout(monkeypatch):
         assert mode.drum_rows[0].query_one("#drum-label").region.width == 20
 
     run_screen(scenario, size=NARROW)
+
+
+def test_each_help_bar_line_fits_in_120_columns():
+    async def scenario(pilot, pad, mode, context):
+        await pilot.resize_terminal(*NARROW)
+        await pilot.pause(0.5)
+        bar = pilot.app.screen.query_one(TamborHelpBar)
+        drawn = [strip.text.strip()
+                 for strip in bar.render_lines(Region(0, 0, bar.region.width, bar.region.height))]
+        assert len(drawn) == 3  # the border and two lines of keys
+        assert drawn[1].startswith("↑↓: Drums") and drawn[1].endswith("V: Velocity")
+        assert drawn[2].startswith("R: Random") and drawn[2].endswith(",/.: Tempo")
+
+    run_with_pad(scenario)

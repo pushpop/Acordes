@@ -287,7 +287,7 @@ def test_arm_tambor_ignores_the_fill_key(monkeypatch):
 @pytest.mark.parametrize("is_arm, listed", [(False, True), (True, False)])
 def test_help_bar_lists_the_fill_key_on_the_desktop(monkeypatch, is_arm, listed):
     monkeypatch.setattr(tambor_mode, "IS_ARM", is_arm)
-    assert ("G: Play Fill" in TamborHelpBar().render()) is listed
+    assert ("F/G: Fill/Play" in TamborHelpBar().render()) is listed
 
 
 # ── Gamepad ──────────────────────────────────────────────────────

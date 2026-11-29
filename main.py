@@ -192,8 +192,10 @@ class TamborHelpBar(Static):
         from modes.tambor.tambor_mode import IS_ARM
         if not IS_ARM:
             line1 += " | V: Velocity"
+            # One entry for both fill keys keeps this line within 120 columns
+            line2 = line2.replace("F: Fill", "F/G: Fill/Play")
             # The backslash keeps the bracket from being read as markup
-            line2 += " | \\[ ]: Sample | ^Z: Undo | ,/.: Tempo | G: Play Fill"
+            line2 += " | \\[ ]: Sample | ^Z: Undo | ,/.: Tempo"
         return f"{line1}\n{line2}"
 
 

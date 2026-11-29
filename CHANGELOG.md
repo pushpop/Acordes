@@ -40,6 +40,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 **Tambor PRE-SCALE** (desktop only) - `T` changed only the label; it now sets the step length to 1, 2, 4, 8 or 16 steps per beat, also during playback. The change marks the pattern unsaved, the label shows the saved value when Tambor opens, and an empty pattern starts at 4. Patterns saved with a value other than 4 now play at that speed.
 
+**Tambor help bar** (desktop only) - the second line of keys wrapped onto a third line in a 120-column terminal. The two fill keys now share one entry, `F/G: Fill/Play`.
+
 **Tambor step velocity** (desktop only) - `Shift+Up` / `Shift+Down` change the velocity of the step under the cursor by 10 and `V` cycles soft, normal and accent. Active steps below 85 are drawn dim and from 115 up red, and the status bar shows the exact value. On a gamepad the left stick pushed up or down changes it by 10.
 
 **Tambor playhead hiccups** (desktop only) - the playhead no longer freezes and jumps every few seconds during playback. Python's full memory cleanup was holding the screen for 120 to 320 ms; the objects that exist when playback starts are now left out of it until playback stops.
