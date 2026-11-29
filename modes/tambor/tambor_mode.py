@@ -6,6 +6,7 @@ from textual.containers import Vertical, Horizontal, Container
 from textual.widgets import Static, Label
 from textual.binding import Binding
 from typing import Set, Tuple, List, Optional, Dict, Any
+import gc
 import platform
 import sys
 import time
@@ -1147,6 +1148,7 @@ class TamborMode(Vertical):
             self._update_playhead(0)
             # Ensure update timer is running for playback polling
             self._start_update_timer()
+            self._shorten_memory_cleanups(True)
         else:
             self.playback_state = "STOPPED"
             if self._uses_engine_clock():
@@ -1156,6 +1158,7 @@ class TamborMode(Vertical):
             self._clear_playhead()
             # Stop update timer — no polling needed when sequencer is idle
             self._stop_update_timer()
+            self._shorten_memory_cleanups(False)
 
         if self.control_panel:
             self.control_panel.update_state(self.playback_state)
@@ -1174,9 +1177,24 @@ class TamborMode(Vertical):
         self._clear_playhead()
         # Stop update timer — no polling needed when sequencer is idle
         self._stop_update_timer()
+        self._shorten_memory_cleanups(False)
         if self.control_panel:
             self.control_panel.update_state(self.playback_state)
             self.control_panel.update_step(0)
+
+    def _shorten_memory_cleanups(self, playing: bool):
+        """Keep Python's memory cleanup from stalling the playhead (desktop only).
+
+        A full cleanup rechecks every object in the app, which holds the screen still for
+        a few hundred milliseconds. While playing, the objects that already exist are set
+        aside so only newer ones are checked; stopping returns them.
+        """
+        if self._IS_ARM:
+            return
+        if playing:
+            gc.freeze()
+        else:
+            gc.unfreeze()
 
     def _select_pattern(self, pattern: int):
         """Select a pattern (1-64).

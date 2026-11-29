@@ -40,6 +40,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 **Tambor PRE-SCALE** (desktop only) - `T` changed only the label; it now sets the step length to 1, 2, 4, 8 or 16 steps per beat, also during playback. The change marks the pattern unsaved, the label shows the saved value when Tambor opens, and an empty pattern starts at 4. Patterns saved with a value other than 4 now play at that speed.
 
+**Tambor playhead hiccups** (desktop only) - the playhead no longer freezes and jumps every few seconds during playback. Python's full memory cleanup was holding the screen for 120 to 320 ms; the objects that exist when playback starts are now left out of it until playback stops.
+
 **Tambor names the randomize strategy** (desktop only) - after `R` or the gamepad randomize button, the status bar shows the drum and the strategy applied until the cursor moves.
 
 **Tambor fits 120 columns** (desktop only) - the status bar uses two lines (tempo, pattern and position above humanize, fill and focus) and the drum name column is narrower, so a 32-step grid is no longer clipped in a 120-column terminal.
