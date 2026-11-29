@@ -163,6 +163,11 @@ class DrumRow(Static):
         text-style: bold;
     }
 
+    /* A narrower name column, so 32 steps fit in 120 columns */
+    DrumRow.compact #drum-label {
+        width: 12;
+    }
+
     DrumRow.selected #drum-label {
         color: #ffff00;
         background: #666666;
@@ -415,10 +420,20 @@ class ControlPanel(Static):
         height: auto;
         margin-right: 4;
     }
+
+    ControlPanel.two-lines {
+        layout: vertical;
+    }
+
+    ControlPanel .status-line {
+        width: 100%;
+        height: auto;
+    }
     """
 
-    def __init__(self, config_manager=None):
-        super().__init__()
+    def __init__(self, config_manager=None, two_lines: bool = False):
+        super().__init__(classes="two-lines" if two_lines else "")
+        self.two_lines = two_lines
         self.config_manager = config_manager
         self.bpm = config_manager.get_bpm() if config_manager else 120
         self.pattern = 1
@@ -434,12 +449,26 @@ class ControlPanel(Static):
         self.fill_info = "Fill: None"  # Current fill assignment
 
     def compose(self):
-        """Compose the control panel."""
+        """Compose the control panel: one line, or transport above pattern settings."""
+        transport = self._transport_labels()
+        settings = self._setting_labels()
+        if self.two_lines:
+            yield Horizontal(*transport, classes="status-line")
+            yield Horizontal(*settings, classes="status-line")
+        else:
+            yield from transport
+            yield from settings
+
+    def _transport_labels(self):
+        """Labels describing tempo, pattern and playback position."""
         yield Label(f"BPM: {self.bpm}", id="bpm-label")
         yield Label(f"Pattern: {self.pattern:02d}/{self.total_patterns}", id="pattern-label")
         yield Label(f"State: {self.playback_state}", id="state-label")
         yield Label(f"Step: {self.current_step + 1:02d}/{self.max_steps}", id="step-label")
         yield Label(f"PRE-SCALE: {self.pre_scale}", id="pre-scale-label")
+
+    def _setting_labels(self):
+        """Labels describing the pattern's settings and the cursor."""
         yield Label(f"{self.humanize_info}", id="humanize-label")
         yield Label(f"{self.fill_info}", id="fill-label")
         yield Label(f"Focus: {self.focus_drum_name} {self.focus_info}", id="focus-label")
@@ -753,7 +782,9 @@ class TamborMode(Vertical):
         """Compose the drum machine layout."""
         yield HeaderWidget(title="TAMBOR", subtitle="Drum Sequencer")
 
-        self.control_panel = ControlPanel(config_manager=self.config_manager)
+        self.control_panel = ControlPanel(
+            config_manager=self.config_manager, two_lines=not self._IS_ARM
+        )
         yield self.control_panel
 
         for drum_idx, drum_name in enumerate(self.DRUM_SOUNDS):
@@ -763,6 +794,7 @@ class TamborMode(Vertical):
             if self.patterns[self.current_pattern] is not None and drum_idx < len(self.patterns[self.current_pattern]):
                 pattern_data = self.patterns[self.current_pattern][drum_idx]
             row = DrumRow(drum_name, drum_idx, num_steps=self.current_step_count, pattern_data=pattern_data)
+            row.set_class(not self._IS_ARM, "compact")
             self.drum_rows.append(row)
             yield row
 

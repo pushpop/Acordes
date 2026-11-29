@@ -40,6 +40,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 **Tambor PRE-SCALE** (desktop only) - `T` changed only the label; it now sets the step length to 1, 2, 4, 8 or 16 steps per beat, also during playback. The change marks the pattern unsaved, the label shows the saved value when Tambor opens, and an empty pattern starts at 4. Patterns saved with a value other than 4 now play at that speed.
 
+**Tambor fits 120 columns** (desktop only) - the status bar uses two lines (tempo, pattern and position above humanize, fill and focus) and the drum name column is narrower, so a 32-step grid is no longer clipped in a 120-column terminal.
+
 **Tambor fills on demand** (desktop only) - a pattern's fill no longer plays every other cycle by itself. `G` or the right stick pushed down queues it during playback, and it plays once from the start of the next cycle; asking again before it starts cancels it. The Fill label shows `(next)` or `(playing)`.
 
 **Tambor humanize** (desktop only) - the velocity variation was applied twice, which stretched the default 15% far beyond its range and made soft hits much quieter (velocity 60 came out between about 26 and 47). Hits now vary by up to the chosen amount around their programmed velocity.

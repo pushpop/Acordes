@@ -301,7 +301,7 @@ def isolated_cwd(tmp_path, monkeypatch):
     monkeypatch.setattr(TamborMode, "_IS_ARM", False)
 
 
-def run_screen(scenario, engine=None):
+def run_screen(scenario, engine=None, size=(160, 50)):
     engine = engine or ClockEngine()
     config = Config()
 
@@ -313,7 +313,7 @@ def run_screen(scenario, engine=None):
             self.query_one(TamborMode).focus()
 
     async def main():
-        async with TamborApp().run_test(size=(160, 50)) as pilot:
+        async with TamborApp().run_test(size=size) as pilot:
             await pilot.pause(0.2)
             await scenario(pilot, pilot.app.query_one(TamborMode), engine, config)
 
