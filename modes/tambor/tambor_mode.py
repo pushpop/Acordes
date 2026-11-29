@@ -1766,6 +1766,12 @@ class TamborMode(Vertical):
             # Mark pattern dirty for auto-save
             self._mark_pattern_dirty(pattern_num)
 
+            # The message stays in the focus label until the cursor moves
+            if not self._IS_ARM and self.control_panel:
+                self.control_panel.update_info(
+                    f"Randomized {self.DRUM_SOUNDS[drum_idx]}: {strategy}"
+                )
+
     def _randomize_drum_pattern(self, pattern: list, num_steps: int, strategy: str) -> list:
         """Generate randomized drum pattern based on strategy.
 
