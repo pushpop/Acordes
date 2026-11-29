@@ -40,7 +40,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 **Tambor PRE-SCALE** (desktop only) - `T` changed only the label; it now sets the step length to 1, 2, 4, 8 or 16 steps per beat, also during playback. The change marks the pattern unsaved, the label shows the saved value when Tambor opens, and an empty pattern starts at 4. Patterns saved with a value other than 4 now play at that speed.
 
-**Electric piano** - three presets from the existing waveforms (EP Mk1 Mellow, Tremolo and Bark) and, on the desktop only, a `TINE` waveform with three presets (EP Tine Mellow, Tremolo and Bark). Tine adds harmonics the harder you play, a short metallic strike, and longer ringing for low notes. `P.Decay` sets how fast the brightness fades; each preset also stores its amount of growl (`tine_bark`).
+**Electric piano** - three presets from the existing waveforms (EP Mk1 Mellow, Tremolo and Bark) and, on the desktop only, a `TINE` waveform with three presets (EP Tine Mellow, Tremolo and Bark). Tine adds harmonics the harder you play, a short metallic strike, the knock of the hammer and wooden key (slightly different on every strike), and longer ringing for low notes. `P.Decay` sets how fast the brightness fades; each preset also stores its amount of growl (`tine_bark`) and knock (`tine_knock`).
 
 **Compendium icons and accented names** - on computers whose default text encoding is not UTF-8, the category icons and names such as Maurice André showed as odd letters. The data files are now always read as UTF-8.
 

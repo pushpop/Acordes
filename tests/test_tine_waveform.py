@@ -17,7 +17,7 @@ from tests.test_voice_regression import make_engine
 PLAIN = dict(
     waveform="tine", cutoff=12000.0, resonance=0.0, key_tracking=0.0,
     attack=0.008, decay=0.01, sustain=1.0, release=0.12, vel_depth=0.0,
-    partial_decay=0.5, tine_bark=0.5, amp_level=0.9,
+    partial_decay=0.5, tine_bark=0.5, tine_knock=0.0, amp_level=0.9,
 )
 TINE_PRESETS = {
     "ep_tine_mellow.json": "EP Tine Mellow",
@@ -32,6 +32,7 @@ def frequency(note):
 
 def play(note=60, velocity=100, seconds=1.0, **overrides):
     engine = make_engine(**{**PLAIN, **overrides})
+    engine._tine_rng = np.random.default_rng(7)     # the same knock in every run
     engine.note_on(note, velocity)
     return render(engine, seconds)
 
@@ -185,6 +186,99 @@ def test_the_sine_mix_control_works_with_tine(sine_mix):
     assert np.abs(play(sine_mix=sine_mix, seconds=0.2)).max() > 0.1
 
 
+# ── Hammer and wooden key knock ──────────────────────────────────
+
+def knock(note=60, velocity=100, seconds=0.3, amount=1.0):
+    """What the knock adds to a note, and the note without it."""
+    plain = play(note, velocity, seconds, tine_knock=0.0)
+    return play(note, velocity, seconds, tine_knock=amount) - plain, plain
+
+
+def test_a_knock_is_heard_only_at_the_strike():
+    added, plain = knock()
+    assert loudness(added, 0.0, 0.03) > loudness(plain, 0.0, 0.03) * 0.08
+    assert np.abs(added[int(0.1 * RATE):]).max() < 0.002
+
+
+def test_a_hard_knock_is_louder_and_firmer_than_a_soft_one():
+    soft, hard = (knock(velocity=v, seconds=0.1)[0] for v in (35, 120))
+    assert loudness(hard, 0.0, 0.05) > loudness(soft, 0.0, 0.05) * 2.5
+    assert brightness(hard, 0.0, 0.05) > brightness(soft, 0.0, 0.05) * 1.15
+
+
+def test_the_knock_stands_out_more_on_high_notes():
+    shares = []
+    for note in (48, 96):
+        added, plain = knock(note=note, seconds=0.1)
+        shares.append(loudness(added, 0.0, 0.03) / loudness(plain, 0.0, 0.03))
+    assert shares[1] > shares[0] * 1.3
+
+
+def test_the_knock_does_not_swamp_the_note():
+    for note in (36, 60, 96):
+        added, plain = knock(note=note, velocity=127, seconds=0.1)
+        assert loudness(added, 0.0, 0.05) < loudness(plain, 0.0, 0.05) * 0.7
+
+
+def test_the_knock_amount_scales_the_knock():
+    half, full = (knock(amount=a, seconds=0.1)[0] for a in (0.5, 1.0))
+    assert 0.3 < loudness(half, 0.0, 0.05) / loudness(full, 0.0, 0.05) < 0.7
+
+
+def test_the_knock_starts_without_a_click():
+    added, _ = knock(velocity=127, seconds=0.1)
+    assert np.abs(added[:RATE // 2000]).max() < np.abs(added).max() * 0.15
+
+
+def test_no_two_knocks_are_the_same():
+    engine = make_engine(**{**PLAIN, "tine_knock": 1.0})
+    engine._tine_rng = np.random.default_rng(7)
+    strikes = []
+    for _ in range(3):
+        engine.note_on(84, 100)
+        strikes.append(render(engine, 0.05))
+        engine.note_off(84)
+        render(engine, 2.0)
+    first, second, third = strikes
+    assert np.abs(second - third).max() > 0.003
+    assert loudness(third, 0.0, 0.05) == pytest.approx(loudness(second, 0.0, 0.05), rel=0.2)
+
+
+def test_playing_a_released_mono_note_again_knocks_again():
+    results = []
+    for amount in (0.0, 1.0):
+        engine = make_engine(**{**PLAIN, "voice_type": "mono", "tine_knock": amount})
+        engine._tine_rng = np.random.default_rng(7)
+        engine.note_on(60, 110)
+        render(engine, 0.5)
+        engine.note_off(60)
+        render(engine, 0.05)
+        engine.note_on(60, 110)
+        results.append(render(engine, 0.1))
+    assert loudness(results[1] - results[0], 0.0, 0.05) > loudness(results[0], 0.0, 0.05) * 0.05
+
+
+@pytest.mark.parametrize("filename", TINE_PRESETS)
+def test_the_knock_can_be_heard_on_high_notes_in_the_presets(filename):
+    results = []
+    for amount in (0.0, stored(filename)["tine_knock"]):
+        engine = engine_for(filename)
+        engine.update_parameters(tine_knock=amount)
+        engine._tine_rng = np.random.default_rng(7)
+        engine.note_on(88, 100)
+        results.append(render(engine, 0.04))
+    plain, knocked = results
+    share = loudness(knocked - plain, 0.0, 0.04) / loudness(plain, 0.0, 0.04)
+    assert 0.12 < share < 0.6
+
+
+def test_knock_is_a_preset_parameter():
+    assert DEFAULT_PARAMS["tine_knock"] == 0.5
+    engine = make_engine(tine_knock=0.8)
+    assert engine.tine_knock == 0.8
+    assert engine.get_current_params()["tine_knock"] == 0.8
+
+
 # ── Parameters, screen and presets ───────────────────────────────
 
 def test_bark_is_a_preset_parameter():
@@ -209,7 +303,9 @@ def test_the_synth_screen_keeps_a_presets_bark_when_saving():
         setattr(screen, name, DEFAULT_PARAMS[name])
     screen.master_volume = 1.0
     screen.tine_bark = 0.8
+    screen.tine_knock = 0.7
     assert screen._current_params()["tine_bark"] == 0.8
+    assert screen._current_params()["tine_knock"] == 0.7
 
 
 @pytest.mark.parametrize("is_arm", [False, True])

@@ -70,6 +70,13 @@ _TINE_RING_SECONDS: np.ndarray = np.array([10.0, 6.0, 2.8, 1.2], dtype=np.float3
 # High notes get less brightness, which keeps their harmonics below Nyquist
 _TINE_BRIGHT_MIDI: np.ndarray = np.array([36, 60, 84, 108], dtype=np.float32)
 _TINE_BRIGHT_SCALE: np.ndarray = np.array([1.0, 1.0, 0.5, 0.15], dtype=np.float32)
+# The knock of the hammer and wooden key
+_TINE_KNOCK_SECONDS: float = 0.06
+# (frequency in Hz, time constant in seconds, strength) of the wood's two resonances
+_TINE_KNOCK_WOOD: tuple = ((205.0, 0.018, 1.0), (620.0, 0.009, 0.6))
+# The tine itself is weaker and shorter up high, so the knock stands out more there
+_TINE_KNOCK_MIDI: np.ndarray = np.array([36, 60, 84, 108], dtype=np.float32)
+_TINE_KNOCK_SCALE: np.ndarray = np.array([0.45, 0.65, 1.0, 1.1], dtype=np.float32)
 
 
 class Voice:
@@ -157,6 +164,9 @@ class Voice:
         # strike) reached at the end of the last buffer, or None before the first
         self.tine_time = 0.0
         self.tine_state: Optional[tuple] = None
+        # The hammer knock being played out, and how much of it has sounded
+        self.tine_knock: Optional[np.ndarray] = None
+        self.tine_knock_pos = 0
 
         # Ladder filter states — 4 integrator stages per rank
         self.filter_state_ladder1: list = [0.0, 0.0, 0.0, 0.0]  # rank 1
@@ -345,6 +355,7 @@ class Voice:
         self.tine_time = 0.0
         if was_silent:
             self.tine_state = None
+            self.tine_knock = None
         # Use velocity_target for smoothing; velocity_current will ramp toward it.
         # On a fresh (silent) trigger, snap velocity_current immediately so there
         # is no wrong-direction ramp from the stale starting value (1.0 by default).
@@ -439,6 +450,8 @@ class Voice:
         self.partial_phases[:] = 0.0
         self.tine_time = 0.0
         self.tine_state = None
+        self.tine_knock = None
+        self.tine_knock_pos = 0
         self.onset_samples = 0
         self.feg_time = 0.0
         self.feg_is_releasing = False
@@ -777,6 +790,9 @@ class SynthEngine:
         self.partial_decay_smoothing = 0.85  # ~33 ms lag — matches filter drive feel
         # "tine" waveform: how much hard playing adds growl (0.0-1.0)
         self.tine_bark = 0.5
+        # "tine" waveform: how loud the hammer and wooden key knock is (0.0-1.0)
+        self.tine_knock = 0.5
+        self._tine_rng = np.random.default_rng()   # every knock is a little different
 
         self.cutoff = 2000.0
         self.hpf_cutoff = 20.0
@@ -2237,7 +2253,8 @@ class SynthEngine:
 
         A sine body is mixed with a phase-modulated copy whose harmonics grow with
         how hard the note was struck and then fade; a short inharmonic overtone
-        gives the metallic strike. Low notes ring longer than high ones.
+        gives the metallic strike and a brief knock the hammer and wooden key.
+        Low notes ring longer than high ones.
         brightness_fade (0-1) sets how quickly the added harmonics die away.
         """
         note = voice.midi_note if voice.midi_note is not None else 60
@@ -2257,6 +2274,8 @@ class SynthEngine:
                     strongest * bloom * (0.3 + 0.7 * math.exp(-t / fade)),
                     strike * arrival * math.exp(-t / _TINE_STRIKE_SECONDS))
 
+        if voice.tine_time == 0.0:
+            self._strike_tine_knock(voice, note, velocity)
         start = voice.tine_state or state_at(voice.tine_time)
         voice.tine_time += frame_count / self.sample_rate
         end = state_at(voice.tine_time)
@@ -2278,7 +2297,49 @@ class SynthEngine:
 
         voice.partial_phases[:2] = np.mod(
             voice.partial_phases[:2] + increments * frame_count, np.float32(2.0 * np.pi))
-        return (signal * np.float32(0.85)).astype(np.float32)
+        signal = (signal * np.float32(0.85)).astype(np.float32)
+        if voice.tine_knock is not None:
+            part = voice.tine_knock[voice.tine_knock_pos:voice.tine_knock_pos + frame_count]
+            signal[:len(part)] += part
+            voice.tine_knock_pos += frame_count
+            if voice.tine_knock_pos >= len(voice.tine_knock):
+                voice.tine_knock = None
+        return signal
+
+    def _strike_tine_knock(self, voice, note: int, velocity: float) -> None:
+        """Prepare the knock of one strike: two wooden resonances and a dull noise.
+
+        Harder playing makes it louder and lets more of the higher noise through.
+        What is left of an earlier knock on the same voice carries on beneath it.
+        """
+        if self.tine_knock <= 0.0:
+            return
+        rate = self.sample_rate
+        t = np.arange(int(_TINE_KNOCK_SECONDS * rate), dtype=np.float32) / rate
+        sound = np.zeros(len(t), dtype=np.float32)
+        for hz, seconds, strength in _TINE_KNOCK_WOOD:
+            hz *= self._tine_rng.uniform(0.94, 1.06)
+            sound += strength * np.sin(2.0 * np.pi * hz * t) * np.exp(-t / seconds)
+        if self._scipy_lfilter is not None:
+            noise = self._tine_rng.standard_normal(len(t))
+            for cutoff, keep_low in ((500.0, False), (900.0 + 3600.0 * velocity ** 2, True),
+                                     (900.0 + 3600.0 * velocity ** 2, True)):
+                pole = math.exp(-2.0 * math.pi * cutoff / rate)
+                low = self._scipy_lfilter([1.0 - pole], [1.0, -pole], noise)
+                noise = low if keep_low else noise - low
+            noise *= (0.4 + 0.9 * velocity) / (np.abs(noise).max() + 1e-9)
+            sound += noise.astype(np.float32) * np.exp(-t / 0.010)
+        sound *= 1.0 - np.exp(-t / 0.002)          # starts from silence
+        sound *= np.linspace(1.0, 0.0, len(t), dtype=np.float32) ** 0.25   # and ends there
+        loudest = (self.tine_knock * (0.08 + 0.8 * velocity ** 2)
+                   * float(np.interp(note, _TINE_KNOCK_MIDI, _TINE_KNOCK_SCALE))
+                   * self._tine_rng.uniform(0.9, 1.1))
+        sound *= loudest / (np.abs(sound).max() + 1e-9)
+        if voice.tine_knock is not None:
+            rest = voice.tine_knock[voice.tine_knock_pos:]
+            sound[:len(rest)] += rest
+        voice.tine_knock = sound.astype(np.float32)
+        voice.tine_knock_pos = 0
 
     def _filter_ladder_process(self, samples: np.ndarray, cutoff: float,
                                prev_states: list, res: float = 0.0,
@@ -2932,6 +2993,7 @@ class SynthEngine:
                             self.partial_decay        = float(v)
                             self.partial_decay_target = float(v)
                         elif k == 'tine_bark':       self.tine_bark = float(v)
+                        elif k == 'tine_knock':      self.tine_knock = float(v)
                         elif k == 'filter_drive':    self.filter_drive_target    = float(v)
                         elif k == 'filter_routing':  self.filter_routing         = v
                         elif k == 'attack':          self.attack_target  = float(v)
@@ -3735,6 +3797,8 @@ class SynthEngine:
                         ghost_slot.partial_phases[:] = best_v.partial_phases
                         ghost_slot.tine_time = best_v.tine_time
                         ghost_slot.tine_state = best_v.tine_state
+                        ghost_slot.tine_knock = best_v.tine_knock
+                        ghost_slot.tine_knock_pos = best_v.tine_knock_pos
                         ghost_slot.drum_env = best_v.drum_env
                         ghost_slot.drum_sound = best_v.drum_sound
                         ghost_slot.drum_gain = best_v.drum_gain
@@ -5223,6 +5287,7 @@ class SynthEngine:
             "key_tracking":   self.key_tracking_target,
             "vel_depth":      self.vel_depth_target,
             "tine_bark":      self.tine_bark,
+            "tine_knock":     self.tine_knock,
             "attack":         self.attack,
             "decay":          self.decay,
             "sustain":        self.sustain,
