@@ -258,5 +258,6 @@ def test_turning_the_voicing_under_a_held_note_does_not_click():
 def test_noise_is_not_added_to_the_tine():
     quiet, noisy = (make_engine(**{**PLAIN, "noise_level": n}) for n in (0.0, 0.8))
     for engine in (quiet, noisy):
+        engine._tine_variation = 0.0
         engine.note_on(60, 100)
     assert np.abs(render(noisy, 0.3) - render(quiet, 0.3)).max() < 1e-4

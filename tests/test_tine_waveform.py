@@ -33,6 +33,7 @@ def frequency(note):
 def play(note=60, velocity=100, seconds=1.0, **overrides):
     engine = make_engine(**{**PLAIN, **overrides})
     engine._tine_rng = np.random.default_rng(7)     # the same knock in every run
+    engine._tine_variation = 0.0                    # tested in test_tine_variation.py
     engine.note_on(note, velocity)
     return render(engine, seconds)
 
@@ -271,6 +272,7 @@ def test_releasing_a_note_stops_it():
 
 def test_every_new_note_starts_with_a_fresh_strike():
     engine = make_engine(**PLAIN)
+    engine._tine_variation = 0.0
     strikes = []
     for _ in range(3):
         engine.note_on(60, 120)
