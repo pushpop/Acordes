@@ -80,11 +80,12 @@ _TINE_HARMONICS: int = 8              # most harmonics the pickup tone is built 
 _TINE_SWING: np.ndarray = np.sin(np.arange(64) * (2.0 * np.pi / 64))
 
 
-def _tine_pickup_harmonics(swings: tuple, count: int, offset: float) -> np.ndarray:
+def _tine_pickup_harmonics(swings: tuple, count: int, offset) -> np.ndarray:
     """The tone of a magnetic pickup for a tine swinging this far, as harmonics.
 
     The pickup senses a bell-shaped field and puts out its rate of change. Row i
-    holds the complex amplitudes of harmonics 1 to count for swings[i], turned so
+    holds the complex amplitudes of harmonics 1 to count for swings[i], with the
+    tine resting at offset (one value, or a column with one per row), turned so
     that the fundamental starts as a sine and scaled to a total strength of one.
     """
     position = offset + np.asarray(swings)[:, None] * _TINE_SWING
@@ -187,6 +188,8 @@ class Voice:
         # strike) reached at the end of the last buffer, or None before the first
         self.tine_time = 0.0
         self.tine_state: Optional[tuple] = None
+        # Where the pickup voicing stood at the end of the last buffer
+        self.tine_offset: Optional[float] = None
         # The hammer knock being played out, and how much of it has sounded
         self.tine_knock: Optional[np.ndarray] = None
         self.tine_knock_pos = 0
@@ -378,6 +381,7 @@ class Voice:
         self.tine_time = 0.0
         if was_silent:
             self.tine_state = None
+            self.tine_offset = None
             self.tine_knock = None
         # Use velocity_target for smoothing; velocity_current will ramp toward it.
         # On a fresh (silent) trigger, snap velocity_current immediately so there
@@ -473,6 +477,7 @@ class Voice:
         self.partial_phases[:] = 0.0
         self.tine_time = 0.0
         self.tine_state = None
+        self.tine_offset = None
         self.tine_knock = None
         self.tine_knock_pos = 0
         self.onset_samples = 0
@@ -2314,7 +2319,11 @@ class SynthEngine:
         count = max(1, min(_TINE_HARMONICS, int(0.45 * self.sample_rate / frequency)))
         offset = (_TINE_PICKUP_BARKY
                   + (_TINE_PICKUP_WARM - _TINE_PICKUP_BARKY) * self.tine_voicing)
-        first, last = _tine_pickup_harmonics((start[1], end[1]), count, offset)
+        # Ramped from where it stood, so turning the voicing under a note cannot step
+        before = offset if voice.tine_offset is None else voice.tine_offset
+        voice.tine_offset = offset
+        first, last = _tine_pickup_harmonics(
+            (start[1], end[1]), count, np.array([[before], [offset]]))
 
         increments = np.array([frequency, frequency * _TINE_STRIKE_RATIO],
                               dtype=np.float32) * np.float32(2.0 * np.pi / self.sample_rate)
@@ -3839,6 +3848,7 @@ class SynthEngine:
                         ghost_slot.partial_phases[:] = best_v.partial_phases
                         ghost_slot.tine_time = best_v.tine_time
                         ghost_slot.tine_state = best_v.tine_state
+                        ghost_slot.tine_offset = best_v.tine_offset
                         ghost_slot.tine_knock = best_v.tine_knock
                         ghost_slot.tine_knock_pos = best_v.tine_knock_pos
                         ghost_slot.drum_env = best_v.drum_env
@@ -4501,7 +4511,8 @@ class SynthEngine:
                     # 400–4000 Hz) colours the pink noise before mixing so the noise
                     # character matches the note: warm/dark on bass, airy on treble.
                     # This eliminates the wideband "tape hiss" quality at all levels.
-                    if self.noise_level_current > 0:
+                    # The tine has its own hammer knock; the noise mix is not part of it
+                    if self.noise_level_current > 0 and self.waveform != "tine":
                         # The pitch-tracking colour filter is desktop only; ARM keeps the
                         # original plain pink noise mix (gain 0.25) unchanged.
                         noise_gain = math.sqrt(self.noise_level_current) * (0.25 if self._IS_ARM else 0.35)

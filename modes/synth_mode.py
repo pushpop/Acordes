@@ -330,6 +330,14 @@ class SynthMode(Widget):
         "video":      [],
     }
 
+    # With the "tine" waveform the oscillator section swaps Noise (and the shape
+    # picture) for the tine's own knobs: row name → parameter
+    _TINE_KNOBS = {"Voicing": "tine_voicing", "Bark": "tine_bark", "Knock": "tine_knock"}
+    _TINE_OSCILLATOR_PARAMS = ["Wave", "Voicing", "Bark", "Knock", "Octave", "Drive", "P.Decay"]
+    _TINE_KNOB_STEP = 0.05
+    # Lines the top row of sections needs: the oscillator section with the tine knobs
+    _TOP_ROW_LINES = 21
+
     # Parameter metadata for CC 75 in focus mode: param_label → metadata tuple
     # Continuous: (attribute_name, min_val, max_val, is_logarithmic)
     # Discrete range: ("DISCRETE_RANGE", min_int, max_int, attribute_name)
@@ -339,6 +347,9 @@ class SynthMode(Widget):
                  + ([] if IS_ARM else ["tine"]), "waveform", None),
         "Noise": ("noise_level", 0.0, 1.0, False),
         "P.Decay": ("partial_decay", 0.0, 1.0, False),
+        "Voicing": ("tine_voicing", 0.0, 1.0, False),
+        "Bark": ("tine_bark", 0.0, 1.0, False),
+        "Knock": ("tine_knock", 0.0, 1.0, False),
         "Octave": ("DISCRETE_RANGE", -2, 2, "octave"),
         "Drive": ("filter_drive", 0.5, 8.0, False),
         "HPF Cut": ("hpf_cutoff", 20.0, 5000.0, True),
@@ -659,12 +670,18 @@ class SynthMode(Widget):
                     yield Label(self._row_label("Wave", ""), classes="control-label", id="lbl-oscillator-0")
                     self.waveform_display = Label(self._fmt_waveform(), classes="control-value", id="waveform-display")
                     yield self.waveform_display
-                    yield Label(self._row_label("Shape", ""), classes="control-label")
+                    yield Label(self._row_label("Shape", ""), classes="control-label", id="lbl-oscillator-shape")
                     self.waveform_shape_display = Label(self._fmt_waveform_shape(), classes="control-value", id="waveform-shape-display")
                     yield self.waveform_shape_display
                     yield Label(self._row_label("Noise", ""), classes="control-label", id="lbl-oscillator-1")
                     self.noise_display = Label(self._fmt_knob(self.noise_level, 0.0, 1.0, f"{int(self.noise_level * 100)}%"), classes="control-value", id="noise-display")
                     yield self.noise_display
+                    if not self._IS_ARM:
+                        for name in self._TINE_KNOBS:
+                            yield Label(self._fmt_tine_label(name), classes="control-label",
+                                        id=f"lbl-tine-{name.lower()}")
+                            yield Label(self._fmt_tine_bar(name), classes="control-value",
+                                        id=f"tine-{name.lower()}-bar")
                     yield Label(self._row_label("Octave", ""), classes="control-label", id="lbl-oscillator-2")
                     self.octave_display = Label(self._fmt_octave(), classes="control-value", id="octave-display")
                     yield self.octave_display
@@ -893,6 +910,12 @@ class SynthMode(Widget):
             self.query_one("#looper-bar").display = False
         except Exception:
             pass
+        self._sync_tine_rows()
+        # The two rows of sections share the height equally. On a short screen the
+        # top row keeps the lines it needs and the bottom row, which needs fewer,
+        # starts lower. The ARM screen is left as it is.
+        if not self._IS_ARM:
+            self.query_one("#synth-container").styles.min_height = self._TOP_ROW_LINES
         self._register_midi_callbacks()
         # 10ms poll on all platforms. uvloop makes the asyncio wake cheap enough
         # that the original ARM GIL-contention concern no longer applies.
@@ -1079,7 +1102,7 @@ class SynthMode(Widget):
         """
         # Special case: CC 75 in focus mode controls the currently focused parameter
         if controller == 75 and self._focused():
-            param_label = self._SECTION_PARAMS.get(self._focus_section, [])[self._focus_param] if self._focus_section else None
+            param_label = self._params_of(self._focus_section)[self._focus_param] if self._focus_section else None
             if param_label:
                 # Look up metadata with section context first (for parameters like "Depth" that appear in multiple sections)
                 # Fall back to parameter label alone if section-specific entry not found
@@ -1195,7 +1218,7 @@ class SynthMode(Widget):
         self._focus_section = section
         # Clamp param index to valid range for the new section
         if section is not None:
-            n = len(self._SECTION_PARAMS.get(section, []))
+            n = len(self._params_of(section))
             param = min(param, n - 1) if n > 0 else 0
         self._focus_param   = param
         # Redraw affected section headers
@@ -1221,15 +1244,47 @@ class SynthMode(Widget):
 
     def _redraw_param_labels(self, section: str):
         """Re-render every param-row label in section with focus highlight."""
-        params = self._SECTION_PARAMS.get(section, [])
-        for idx, name in enumerate(params):
-            wid_id = f"lbl-{section.replace('_', '-')}-{idx}"
+        for idx, name in enumerate(self._params_of(section)):
             try:
-                lbl = self.query_one(f"#{wid_id}", Label)
+                lbl = self.query_one(f"#{self._row_label_id(section, name)}", Label)
                 active = (self._focus_section == section and self._focus_param == idx)
-                lbl.update(self._row_label(name, "", active=active))
+                if name in self._TINE_KNOBS:
+                    lbl.update(self._fmt_tine_label(name, active=active))
+                else:
+                    lbl.update(self._row_label(name, "", active=active))
             except Exception:
                 pass
+
+    def _params_of(self, section: Optional[str]) -> list:
+        """The rows a section has on screen, top to bottom."""
+        if section == "oscillator" and self.waveform == "tine" and not self._IS_ARM:
+            return self._TINE_OSCILLATOR_PARAMS
+        return self._SECTION_PARAMS.get(section, [])
+
+    def _row_label_id(self, section: str, name: str) -> str:
+        if name in self._TINE_KNOBS:
+            return f"lbl-tine-{name.lower()}"
+        # Other rows are numbered by their place in the section's usual list
+        return f"lbl-{section.replace('_', '-')}-{self._SECTION_PARAMS[section].index(name)}"
+
+    def _sync_tine_rows(self) -> None:
+        """Show the controls that belong to the current waveform."""
+        if self._IS_ARM:
+            return
+        tine = self.waveform == "tine"
+        usual = ["#lbl-oscillator-1", "#noise-display",
+                 "#lbl-oscillator-shape", "#waveform-shape-display"]
+        knobs = [selector for name in self._TINE_KNOBS
+                 for selector in (f"#lbl-tine-{name.lower()}", f"#tine-{name.lower()}-bar")]
+        found = False
+        for selectors, shown in ((usual, not tine), (knobs, tine)):
+            for selector in selectors:
+                for widget in self.query(selector):
+                    found = True
+                    widget.display = shown
+        if found and self._focus_section == "oscillator":
+            self._focus_param = min(self._focus_param, len(self._params_of("oscillator")) - 1)
+            self._redraw_param_labels("oscillator")
 
     def _redraw_help_bar(self):
         """No-op: help bar is now managed by MainScreen."""
@@ -1277,7 +1332,7 @@ class SynthMode(Widget):
         if not self._focused():
             self.action_adjust_volume("up")
             return
-        params = self._SECTION_PARAMS.get(self._focus_section, [])
+        params = self._params_of(self._focus_section)
         if not params:
             return
         if self._focus_param > 0:
@@ -1299,14 +1354,14 @@ class SynthMode(Widget):
                         new_sec = try_sec
                         c = try_c
                         break
-            new_params = self._SECTION_PARAMS.get(new_sec, [])
+            new_params = self._params_of(new_sec)
             self._set_focus(new_sec, max(0, len(new_params) - 1))
 
     def action_nav_down(self):
         if not self._focused():
             self.action_adjust_volume("down")
             return
-        params = self._SECTION_PARAMS.get(self._focus_section, [])
+        params = self._params_of(self._focus_section)
         if not params:
             return
         if self._focus_param < len(params) - 1:
@@ -1479,7 +1534,7 @@ class SynthMode(Widget):
         Calls _do_* helpers that bypass the focus guard on action methods."""
         sec   = self._focus_section
         pidx  = self._focus_param
-        params = self._SECTION_PARAMS.get(sec, [])
+        params = self._params_of(sec)
         if not params or pidx >= len(params):
             return
         name = params[pidx]
@@ -1499,6 +1554,8 @@ class SynthMode(Widget):
                 self._do_adjust_filter_drive(direction)
             elif name == "P.Decay":
                 self._do_adjust_partial_decay(direction)
+            elif name in self._TINE_KNOBS:
+                self._do_adjust_tine_knob(name, direction)
         # FILTER
         elif sec == "filter":
             if name == "HPF Cut":   self._do_adjust_hpf_cutoff(direction)
@@ -1563,8 +1620,33 @@ class SynthMode(Widget):
             self.waveform_display.update(self._fmt_waveform())
         if self.waveform_shape_display:
             self.waveform_shape_display.update(self._fmt_waveform_shape())
+        self._sync_tine_rows()
         self._mark_dirty()
         self._autosave_state()
+
+    def _do_adjust_tine_knob(self, name: str, direction: str = "up"):
+        """Turn one of the tine knobs a step (0.0 - 1.0)."""
+        step = self._TINE_KNOB_STEP if direction == "up" else -self._TINE_KNOB_STEP
+        value = getattr(self, self._TINE_KNOBS[name]) + step
+        self._set_tine_knob(name, round(min(1.0, max(0.0, value)), 2))
+        self._mark_dirty()
+        self._autosave_state()
+
+    def _set_tine_knob(self, name: str, value: float) -> None:
+        key = self._TINE_KNOBS[name]
+        setattr(self, key, value)
+        self.synth_engine.update_parameters(**{key: value})
+        self._refresh_tine_knobs()
+
+    def _refresh_tine_knobs(self) -> None:
+        params = self._params_of("oscillator")
+        for name in self._TINE_KNOBS:
+            active = (self._focus_section == "oscillator" and self._focus_param < len(params)
+                      and params[self._focus_param] == name)
+            for widget in self.query(f"#lbl-tine-{name.lower()}"):
+                widget.update(self._fmt_tine_label(name, active=active))
+            for widget in self.query(f"#tine-{name.lower()}-bar"):
+                widget.update(self._fmt_tine_bar(name))
 
     def _waveform_choices(self) -> list:
         """The waveforms the selector steps through; "tine" is desktop only."""
@@ -2332,6 +2414,9 @@ class SynthMode(Widget):
     _INIT_PATCH = {
         "waveform":       "pure_sine",
         "noise_level":    0.0,
+        "tine_voicing":   0.33,
+        "tine_bark":      0.5,
+        "tine_knock":     0.5,
         "octave":         0,
         "filter_drive":   1.0,
         "filter_routing": "lp_hp",
@@ -2390,7 +2475,7 @@ class SynthMode(Widget):
         if not self._focused():
             return
         sec  = self._focus_section
-        name = self._SECTION_PARAMS[sec][self._focus_param]
+        name = self._params_of(sec)[self._focus_param]
         ini  = self._INIT_PATCH
 
         def _push_and_refresh(param: str, display_attr: str, fmt_fn):
@@ -2407,6 +2492,9 @@ class SynthMode(Widget):
                 self.synth_engine.update_parameters(waveform=self.waveform)
                 if self.waveform_display: self.waveform_display.update(self._fmt_waveform())
                 if self.waveform_shape_display: self.waveform_shape_display.update(self._fmt_waveform_shape())
+                self._sync_tine_rows()
+            elif name in self._TINE_KNOBS:
+                self._set_tine_knob(name, ini[self._TINE_KNOBS[name]])
             elif name == "Noise":
                 self.noise_level = ini["noise_level"]
                 _push_and_refresh("noise_level", "noise_display",
@@ -3142,7 +3230,7 @@ class SynthMode(Widget):
             return
         sec   = self._focus_section
         pidx  = self._focus_param
-        params = self._SECTION_PARAMS.get(sec, [])
+        params = self._params_of(sec)
         if not params or pidx >= len(params):
             return
         name = params[pidx]
@@ -3154,6 +3242,9 @@ class SynthMode(Widget):
                 self.synth_engine.update_parameters(waveform=self.waveform)
                 if self.waveform_display: self.waveform_display.update(self._fmt_waveform())
                 if self.waveform_shape_display: self.waveform_shape_display.update(self._fmt_waveform_shape())
+                self._sync_tine_rows()
+            elif name in self._TINE_KNOBS:
+                self._set_tine_knob(name, round(random.uniform(0.0, 1.0), 2))
             elif name == "Octave":
                 self.octave = random.choices([-2, -1, 0, 1, 2], weights=[1, 2, 4, 2, 1])[0]
                 self.synth_engine.update_parameters(octave=self.octave)
@@ -3339,6 +3430,8 @@ class SynthMode(Widget):
         u = self._update_display
         u("waveform",       self.waveform_display,        self._fmt_waveform())
         u("waveform_shape", self.waveform_shape_display,   self._fmt_waveform_shape())
+        self._refresh_tine_knobs()
+        self._sync_tine_rows()
         u("noise",          self.noise_display,            self._fmt_knob(self.noise_level, 0.0, 1.0, f"{int(self.noise_level * 100)}%"))
         u("partial_decay",  self.partial_decay_display,    self._fmt_knob(self.partial_decay, 0.0, 1.0, f"{int(self.partial_decay * 100)}%"))
         u("octave",         self.octave_display,           self._fmt_octave())
@@ -3420,6 +3513,19 @@ class SynthMode(Widget):
     def _row_sep(self) -> str:
         """Thin separator row inside a section."""
         return f"[#a06000]│[dim]{'─' * self._W}[/dim]│[/#a06000]"
+
+    # ── Tine knobs: two rows each, so all three fit where Noise and Shape were ──
+
+    def _fmt_tine_label(self, name: str, active: bool = False) -> str:
+        """The row label of a tine knob, with its value on the right."""
+        value = f"{round(getattr(self, self._TINE_KNOBS[name]) * 100)}%"
+        if name == "Voicing":
+            value += " warm"
+        return self._row_label(name, value, active=active)
+
+    def _fmt_tine_bar(self, name: str) -> str:
+        value = getattr(self, self._TINE_KNOBS[name])
+        return self._fmt_knob(value, 0.0, 1.0, "").split("\n")[0]
 
     # ── Arc-sweep inline knob ─────────────────────────────────────
 
