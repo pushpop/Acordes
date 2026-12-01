@@ -41,11 +41,16 @@ def test_the_chorus_is_wide():
     assert np.corrcoef(wet[:, 0], wet[:, 1])[0, 1] < 0.9
 
 
-def test_left_and_right_sweep_in_opposite_directions_around_one_centre():
+def test_left_and_right_sweep_against_each_other_over_the_same_range():
     left, right = tap_delays(0.6)
-    centre = (left + right) / 2
-    assert np.ptp(centre) < 0.01
-    assert np.corrcoef(left, right)[0, 1] < -0.99
+    assert np.corrcoef(left, right)[0, 1] < -0.6
+    assert abs(left.min() - right.min()) < 1 and abs(left.max() - right.max()) < 1
+
+
+@pytest.mark.parametrize("voices", [1, 2, 3, 4])
+def test_the_chorus_is_wide_with_any_number_of_voices(voices):
+    wet = through(chorus_mix=1.0, chorus_depth=0.5, chorus_rate=0.7, chorus_voices=voices)
+    assert np.corrcoef(wet[:, 0], wet[:, 1])[0, 1] < 0.9
 
 
 @pytest.mark.parametrize("depth", [0.1, 0.5, 1.0])

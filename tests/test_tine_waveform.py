@@ -228,8 +228,17 @@ def test_voicing_is_a_preset_parameter():
 
 
 @pytest.mark.parametrize("filename", TINE_PRESETS)
-def test_tine_presets_have_no_chorus(filename):
-    assert stored(filename)["chorus_mix"] == 0.0
+def test_tine_presets_have_at_most_a_gentle_chorus(filename):
+    # Stage and Funk are dry by character; the others get a light stereo chorus,
+    # well short of the old chorus's pitch flutter
+    data = stored(filename)
+    if filename in ("ep_tine_stage.json", "ep_tine_funk.json"):
+        assert data["chorus_mix"] == 0.0
+        return
+    cents = (make_engine()._CHORUS_SWEEP_S * RATE / 2 * data["chorus_depth"]
+             * 2 * np.pi * data["chorus_rate"] / RATE) * 1200 / np.log(2)
+    assert 0.1 <= data["chorus_mix"] <= 0.25
+    assert 3.5 <= cents <= 7.5
 
 
 def test_the_mellow_preset_is_warm():

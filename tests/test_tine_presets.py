@@ -108,4 +108,7 @@ def test_bell_rings_its_metal_with_little_growl():
 def test_soft_playing_is_quieter_and_rounder(filename):
     soft, hard = (note(filename, velocity=v, hold=0.5) for v in (35, 120))
     assert loudness(soft, 0.02, 0.5) < loudness(hard, 0.02, 0.5) * 0.6
-    assert brightness(soft, 0.02, 0.3) < brightness(hard, 0.02, 0.3)
+    # Rounder means less of the growl: a weaker second harmonic, measured once
+    # the knock (which is relatively louder on soft notes) has passed
+    f = frequency(60)
+    assert decibels(soft, 2 * f, 0.08, 0.4, f) < decibels(hard, 2 * f, 0.08, 0.4, f)

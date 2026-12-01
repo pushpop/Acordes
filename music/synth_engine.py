@@ -734,6 +734,10 @@ class SynthEngine:
     # full depth; left and right sweep in opposite directions for width
     _CHORUS_CENTRE_S = 0.007
     _CHORUS_SWEEP_S = 0.005
+    # Phase of the right channel's sweep against the left. Half a turn alone would
+    # map the four taps (0, 90, 180, 270 degrees) onto each other and leave four
+    # voices in mono; another eighth keeps the two sides apart for one to four voices.
+    _CHORUS_RIGHT_PHASE = 1.25 * np.pi
     _LOOPER_CLICK_LEVEL = 0.045   # peak of the looper's click on most beats
     _LOOPER_CLICK_ACCENT = 0.07   # and on the first beat of each bar
     _TAIL_FLOOR = 0.003          # release tails below this level (-50 dB) are faded out
@@ -4305,18 +4309,19 @@ class SynthEngine:
         """Delays in samples of one chorus tap, for the left and the right channel.
 
         The delay rises from the centre and falls back, never below it, so the
-        sweep never stops against a floor. The right channel moves opposite to
-        the left, as in analogue stereo choruses, which gives width while their
-        sum stays a plain chorus. The sweep is kept slow enough that the tap
-        never reads backwards in time.
+        sweep never stops against a floor. The right channel sweeps against the
+        left, as in analogue stereo choruses, which gives width while their sum
+        stays a plain chorus. The sweep is kept slow enough that the tap never
+        reads backwards in time.
         """
         centre = self._CHORUS_CENTRE_S * self.sample_rate
         sweep = min(self._CHORUS_SWEEP_S * self.sample_rate,
                     float(self.sample_rate) / (np.pi * max(0.01, float(rate))))
-        swing = np.sin(phases) * (0.5 * sweep) * depth_ramp
         lift = (0.5 * sweep) * depth_ramp
-        return ((centre + lift + swing).astype(np.float32),
-                (centre + lift - swing).astype(np.float32))
+        left = np.sin(phases) * lift
+        right = np.sin(phases + self._CHORUS_RIGHT_PHASE) * lift
+        return ((centre + lift + left).astype(np.float32),
+                (centre + lift + right).astype(np.float32))
 
     def _publish_looper_state(self) -> None:
         """Write the looper's state where the screen reads it.

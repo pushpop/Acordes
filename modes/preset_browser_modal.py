@@ -108,6 +108,23 @@ class CategoryHeader(Static):
 class PresetBrowserScreen(Screen):
     """Audio-first preset browser: minimal UI updates, maximum audio resources."""
 
+    # Categories in the order the browser lists them; any other id in the library is not shown
+    CATEGORY_ORDER = ["bass", "keys", "leads", "brass", "pads", "plucked", "seq", "fx", "misc",
+                      "synth", "user"]
+    CATEGORY_NAMES = {
+        "bass": "🎸 BASS",
+        "keys": "🎼 KEYS",
+        "leads": "🎹 LEADS",
+        "brass": "🎺 BRASS",
+        "pads": "☁ PADS",
+        "plucked": "🎵 PLUCKED",
+        "seq": "🎶 SEQUENCER",
+        "fx": "✨ FX",
+        "misc": "🥁 MISC",
+        "synth": "🌊 SYNTH",
+        "user": "👤 USER",
+    }
+
     # Class variable to persist state across modal open/close cycles
     _last_selected_index: int = 0
     _last_visible_start: int = 0
@@ -196,18 +213,8 @@ class PresetBrowserScreen(Screen):
         """Build a categorized list of presets with headers."""
         self.all_items = []
         self.all_presets = []
-        category_order = ["bass", "leads", "pads", "plucked", "seq", "fx", "misc", "synth", "user"]
-        category_names = {
-            "bass": "🎸 BASS",
-            "leads": "🎹 LEADS",
-            "pads": "☁ PADS",
-            "plucked": "🎵 PLUCKED",
-            "seq": "🎶 SEQUENCER",
-            "fx": "✨ FX",
-            "misc": "🥁 MISC",
-            "synth": "🌊 SYNTH",
-            "user": "👤 USER",
-        }
+        category_order = self.CATEGORY_ORDER
+        category_names = self.CATEGORY_NAMES
 
         for category_id in category_order:
             if category_id not in self.presets_data:
