@@ -3289,7 +3289,10 @@ class SynthMode(Widget):
             self.synth_engine.looper_stop()
             # Rewind immediately so the next ctrl+p play starts from bar 1.
             self.synth_engine.looper_go_to_start()
-            self.synth_engine.soft_all_notes_off()
+            # On the desktop the engine lets go of the loop's own notes. A soft
+            # silence here also cut the loop's first notes as it began to play.
+            if self._IS_ARM:
+                self.synth_engine.soft_all_notes_off()
 
     def action_looper_dub(self):
         """Toggle overdub layer.
@@ -3316,7 +3319,8 @@ class SynthMode(Widget):
         if not self._looper_visible:
             return
         self.synth_engine.looper_clear()
-        self.synth_engine.soft_all_notes_off()
+        if self._IS_ARM:
+            self.synth_engine.soft_all_notes_off()
         # Drain any pending looper note events so the second recording starts clean.
         try:
             self.synth_engine.get_looper_note_events()

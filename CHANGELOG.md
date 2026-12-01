@@ -50,6 +50,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 **Fixed** - after about ten seconds of silence, the first note after a mode switch or a looper stop came out almost silent, a note after randomize started faded, and a preset loaded in silence was not applied until a note was played, which then cut that note short. The engine now finishes these fades at once when nothing is sounding (desktop).
 
+**Looper panel** - the panel now follows the looper when nothing is sounding: arming shows at once, the playhead keeps moving through quiet parts of the loop, clearing shows "no loop", and DUB turns off again. When recording stops the loop starts with its first note instead of losing it, and stopping or clearing the loop ends only the loop's notes, leaving the keys you hold sounding (desktop).
+
 **Compendium icons and accented names** - on computers whose default text encoding is not UTF-8, the category icons and names such as Maurice André showed as odd letters. The data files are now always read as UTF-8.
 
 **Tambor help bar** (desktop only) - the second line of keys wrapped onto a third line in a 120-column terminal. The two fill keys now share one entry, `F/G: Fill/Play`.

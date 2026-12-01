@@ -1033,6 +1033,8 @@ class SynthEngine:
         # ── MIDI Looper (audio-callback driven, same clock as arpeggiator) ───
         from music.midi_looper import MidiLooper
         self._looper = MidiLooper(self.sample_rate)
+        # Notes the loop has started and not yet ended: note -> how many times
+        self._looper_sounding: dict = {}
 
         self.amp_level = 0.95
         self.amp_level_target = 0.95
@@ -3259,6 +3261,7 @@ class SynthEngine:
                                 self._arp_index = 0; self._arp_direction = 1
             elif e['type'] == 'all_notes_off':
                 self.sustain_pedal = False
+                self._looper_sounding.clear()
                 # A press queued before the silence must not put the pedal back down
                 pending_notes = [p for p in pending_notes if p['type'] != 'sustain_pedal']
                 # Reset voices on the audio thread — safe between DSP buffers.
@@ -3326,14 +3329,18 @@ class SynthEngine:
                 self._looper.cmd_record()
             elif e['type'] == 'looper_stop':
                 self._looper.cmd_stop()
+                if self._looper.state == self._looper.STATE_STOPPED:
+                    self._release_looper_notes()
             elif e['type'] == 'looper_play':
                 self._looper.cmd_play()
             elif e['type'] == 'looper_go_to_start':
                 self._looper.cmd_go_to_start()
+                self._release_looper_notes()
             elif e['type'] == 'looper_clear':
-                # Only the loop is erased; the screen fades the sound out itself.
-                # A hard all-notes-off here clicked and forgot the keys still held.
+                # Only the loop and its notes go. A hard all-notes-off here
+                # clicked and forgot the keys still held.
                 self._looper.cmd_clear()
+                self._release_looper_notes()
             elif e['type'] == 'looper_set_bars':
                 self._looper.cmd_set_bars(e['bars'])
             else:
@@ -4220,11 +4227,45 @@ class SynthEngine:
         v.onset_ms = onset_ms
         v.onset_samples = int(self.sample_rate * onset_ms / 1000.0) + 1
 
+    def _publish_looper_state(self) -> None:
+        """Write the looper's state where the screen reads it.
+
+        Layout (bytes 8204+ of the shared block, after the waveform buffer):
+          8204: state byte  0=stopped 1=recording 2=playing 3=overdubbing 4=armed
+          8205: current_bar (uint8, 0-based)
+          8206: total_bars  (uint8)
+          8207: current_beat (uint8)
+        """
+        _ls = self._looper
+        _lstate = {
+            _ls.STATE_STOPPED: 0, _ls.STATE_RECORDING: 1,
+            _ls.STATE_PLAYING: 2, _ls.STATE_OVERDUBBING: 3,
+            _ls.STATE_ARMED: 4,
+        }.get(_ls.state, 0)
+        struct.pack_into('BBBB', self._level_shm.buf, 8204,
+                         _lstate,
+                         min(_ls.current_bar, 255),
+                         min(_ls.total_bars,  255),
+                         min(_ls.current_beat, 255))
+
+    def _release_looper_notes(self) -> None:
+        """Let go of the notes the loop started and has not yet ended (desktop).
+
+        Stopping, clearing or rewinding the loop would otherwise leave them on;
+        notes played by hand are not touched.
+        """
+        if self._IS_ARM:
+            return
+        for note in list(self._looper_sounding):
+            self._release_note(note, 0.0)
+        self._looper_sounding.clear()
+
     def _finish_mute_ramp(self) -> None:
         """Act at the bottom of a fade-out: what follows depends on what armed it."""
         if self._pending_all_notes_off:
             # Mode-switch path: silence all voices at the bottom of the
             # fade, then stop. No fade-in — new mode starts from silence.
+            self._looper_sounding.clear()
             for v in self.voices:
                 v.reset()
             for g in self._ghost_voices:
@@ -4503,6 +4544,8 @@ class SynthEngine:
             for (_lev_offset, _lev_e) in _looper_events:
                 if _lev_e['type'] == 'note_on':
                     self._trigger_note(_lev_e['note'], _lev_e['velocity'])
+                    self._looper_sounding[_lev_e['note']] = (
+                        self._looper_sounding.get(_lev_e['note'], 0) + 1)
                     # Publish note event to the looper note ring so the visualizer
                     # subprocess can update held_notes / planet / asteroid / COF visuals.
                     if self._level_shm is not None:
@@ -4517,6 +4560,11 @@ class SynthEngine:
                             pass
                 elif _lev_e['type'] == 'note_off':
                     self._release_note(_lev_e['note'], _lev_e.get('velocity', 0.5))
+                    _left = self._looper_sounding.get(_lev_e['note'], 0) - 1
+                    if _left > 0:
+                        self._looper_sounding[_lev_e['note']] = _left
+                    else:
+                        self._looper_sounding.pop(_lev_e['note'], None)
                     if self._level_shm is not None:
                         try:
                             _lnr_slot = self._looper_note_wptr % 16
@@ -4593,6 +4641,10 @@ class SynthEngine:
                 # the callback returns to silence naturally once the tail expires.
                 if (self._fx_tail_samples <= 0 and self._metro_click_buf is None
                         and not self._sample_player.active):
+                    if not self._IS_ARM and self._level_shm is not None:
+                        # The screen reads the looper from here, so it must not
+                        # stop changing while nothing sounds
+                        self._publish_looper_state()
                     if not self._IS_ARM and self._mute_ramp_remaining > 0:
                         # Nothing is sounding, so a waiting fade has nothing to fade.
                         # Finish it now: left waiting, it would fade out and cut the
@@ -5521,23 +5573,7 @@ class SynthEngine:
                     wf_arr[wp:] = mono[:first]
                     wf_arr[:end - _WF_N] = mono[first:]
                 struct.pack_into('i', self._level_shm.buf, 8, end % _WF_N)
-                # Looper state at fixed offset after waveform buffer.
-                # Layout (bytes 8204+):
-                #   8204: state byte  0=stopped 1=recording 2=playing 3=overdubbing 4=armed
-                #   8205: current_bar (uint8, 0-based)
-                #   8206: total_bars  (uint8)
-                #   8207: current_beat (uint8)
-                _ls = self._looper
-                _lstate = {
-                    _ls.STATE_STOPPED: 0, _ls.STATE_RECORDING: 1,
-                    _ls.STATE_PLAYING: 2, _ls.STATE_OVERDUBBING: 3,
-                    _ls.STATE_ARMED: 4,
-                }.get(_ls.state, 0)
-                struct.pack_into('BBBB', self._level_shm.buf, 8204,
-                                 _lstate,
-                                 min(_ls.current_bar, 255),
-                                 min(_ls.total_bars,  255),
-                                 min(_ls.current_beat, 255))
+                self._publish_looper_state()
 
             # TPDF dither (airwindows-inspired independent channel design).
             # One double-length random buffer per channel; first half is r1,

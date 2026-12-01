@@ -9,6 +9,29 @@ from multiprocessing.shared_memory import SharedMemory
 from music.preset_manager import DEFAULT_PARAMS
 
 
+def deliver(engine, msg: dict):
+    """Hand one command from the main process to the engine."""
+    msg_type = msg.get('type', '')
+    if msg_type == 'note_on':
+        # Call engine.note_on so held_notes bookkeeping stays correct.
+        engine.note_on(msg['note'], msg['velocity'])
+    elif msg_type == 'note_off':
+        engine.note_off(msg['note'], msg.get('velocity', 0))
+    elif msg_type == 'all_notes_off':
+        engine.all_notes_off()
+    elif msg_type == 'pitch_bend':
+        engine.pitch_bend_change(msg['value'])
+    elif msg_type == 'modulation':
+        engine.modulation_change(msg['value'])
+    elif msg_type == 'sustain_pedal':
+        engine.sustain_pedal_change(msg['down'])
+    else:
+        # param_update, soft_all_notes_off, mute_gate, drum_trigger
+        # go directly to the engine's internal threading.Queue for
+        # sample-accurate processing on the audio callback thread.
+        engine.midi_event_queue.put(msg)
+
+
 def _audio_process_main(cmd_queue, ready_event, error_event, error_msg_arr, startup_info_arr, level_shm_name, output_device_index=None, buffer_size=1024, audio_backend=None, enable_oversampling=True):
     """Entry point for the audio subprocess.
 
@@ -58,28 +81,9 @@ def _audio_process_main(cmd_queue, ready_event, error_event, error_msg_arr, star
             if not isinstance(msg, dict):
                 continue
 
-            msg_type = msg.get('type', '')
-
-            if msg_type == 'shutdown':
+            if msg.get('type', '') == 'shutdown':
                 break
-            elif msg_type == 'note_on':
-                # Call engine.note_on so held_notes bookkeeping stays correct.
-                engine.note_on(msg['note'], msg['velocity'])
-            elif msg_type == 'note_off':
-                engine.note_off(msg['note'], msg.get('velocity', 0))
-            elif msg_type == 'all_notes_off':
-                engine.all_notes_off()
-            elif msg_type == 'pitch_bend':
-                engine.pitch_bend_change(msg['value'])
-            elif msg_type == 'modulation':
-                engine.modulation_change(msg['value'])
-            elif msg_type == 'sustain_pedal':
-                engine.sustain_pedal_change(msg['down'])
-            else:
-                # param_update, soft_all_notes_off, mute_gate, drum_trigger
-                # go directly to the engine's internal threading.Queue for
-                # sample-accurate processing on the audio callback thread.
-                engine.midi_event_queue.put(msg)
+            deliver(engine, msg)
 
     except Exception as exc:
         err_bytes = str(exc).encode('utf-8')[:255]

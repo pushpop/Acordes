@@ -215,18 +215,22 @@ def test_clearing_the_loop_does_not_cut_held_keys_or_forget_them():
     assert biggest_step(audio, 0.28, 0.35) <= biggest_step(audio, 0.1, 0.28) * 1.2
 
 
-def test_the_screen_fades_the_sound_out_when_clearing():
+@pytest.mark.parametrize("arm", [False, True])
+def test_clearing_from_the_screen_leaves_the_keys_held(arm, monkeypatch):
+    # The engine ends the loop's own notes; the ARM screen still fades everything out
+    from modes.synth_mode import SynthMode
     from tests.test_tine_knobs import on_screen
+    monkeypatch.setattr(SynthMode, "_IS_ARM", arm)
 
     async def check(mode, pilot, engine):
         mode.action_toggle_looper()
         engine.reset_mock()
         mode.action_looper_clear()
         names = [c[0] for c in engine.method_calls]
-        assert "looper_clear" in names and "soft_all_notes_off" in names
-        assert "all_notes_off" not in names
+        assert "looper_clear" in names and "all_notes_off" not in names
+        assert ("soft_all_notes_off" in names) == arm
 
-    on_screen(check)
+    on_screen(check, preset="ep_mk1_mellow.json")
 
 
 # ── Sustain pedal (H) ────────────────────────────────────────────
