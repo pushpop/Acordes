@@ -1,6 +1,5 @@
 # ABOUTME: Tests the MIDI looper: event order, closing notes still held when recording stops, clearing,
 # ABOUTME: and that the sustain pedal survives the looper's stop. Run: uv run python -m pytest tests/test_midi_looper.py -q
-import time
 from unittest.mock import MagicMock
 
 import numpy as np
@@ -90,18 +89,35 @@ def test_overdub_order_reaches_the_voices():
     assert 64 in sounding(engine)
 
 
-def test_buffers_with_nothing_due_cost_the_same_however_long_the_loop_is():
-    def cost(count):
-        # All the events sit in the loop's first 1000 samples; the buffers timed
-        # lie well after them, so none of them has anything to play
+class CountedList(list):
+    """A list that counts how many of its items are looked at, one by one."""
+
+    looked = 0
+
+    def __getitem__(self, index):
+        if isinstance(index, int):
+            CountedList.looked += 1
+        return super().__getitem__(index)
+
+    def __iter__(self):
+        for item in super().__iter__():
+            CountedList.looked += 1
+            yield item
+
+
+def test_a_buffer_with_nothing_due_looks_at_only_a_few_events():
+    # Counted rather than timed, so a busy machine cannot change the result
+    def looked_at(count):
+        # All the events sit in the loop's first 1000 samples; the buffer lies
+        # well after them, so it has nothing to play
         looper = playing([(int(p), on(60)) for p in np.linspace(0, 999, count)])
-        start = time.perf_counter()
-        for _ in range(100):
-            looper.playback_pos = 10000
-            looper.process_buffer(480, 120.0)
-        return time.perf_counter() - start
-    cost(100)
-    assert cost(20000) < cost(100) * 4
+        looper._events = CountedList(looper._events)
+        looper.playback_pos = 10000
+        CountedList.looked = 0
+        looper.process_buffer(480, 120.0)
+        return CountedList.looked
+    assert looked_at(20000) <= looked_at(100) + 20
+    assert looked_at(20000) < 60
 
 
 # ── Notes still held when recording stops (A) ────────────────────
