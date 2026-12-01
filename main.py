@@ -982,6 +982,8 @@ class AcordesApp(App):
         # Soft-silence: stop all notes but do NOT kill the looper state machine.
         if self.synth_engine:
             self.synth_engine.soft_all_notes_off()
+            # The pedal's release can no longer arrive, so lift it now
+            self.synth_engine.sustain_pedal_change(False)
 
         self.call_later(self._handle_midi_disconnect_ui)
 

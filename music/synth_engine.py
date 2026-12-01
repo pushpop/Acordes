@@ -3276,8 +3276,8 @@ class SynthEngine:
                 self._pending_all_notes_off = False  # cancel any pending soft silence
                 self._sample_player.stop_all()
             elif e['type'] == 'soft_all_notes_off':
-                self.sustain_pedal = False
-                pending_notes = [p for p in pending_notes if p['type'] != 'sustain_pedal']
+                # The pedal stays as the foot left it: the looper's stop uses this
+                # too. Leaving Synth mode and a MIDI disconnect lift it themselves.
                 # Arm the mute ramp for a click-free 8ms fade-out, then reset all
                 # voices at the bottom. Used during mode switches so notes release
                 # smoothly instead of hard-cutting. No fade-in follows.
@@ -3331,8 +3331,9 @@ class SynthEngine:
             elif e['type'] == 'looper_go_to_start':
                 self._looper.cmd_go_to_start()
             elif e['type'] == 'looper_clear':
+                # Only the loop is erased; the screen fades the sound out itself.
+                # A hard all-notes-off here clicked and forgot the keys still held.
                 self._looper.cmd_clear()
-                self.all_notes_off()
             elif e['type'] == 'looper_set_bars':
                 self._looper.cmd_set_bars(e['bars'])
             else:

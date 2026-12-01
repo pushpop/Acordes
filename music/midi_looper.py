@@ -1,7 +1,13 @@
 # ABOUTME: Sample-accurate MIDI looper that runs on the audio thread.
 # ABOUTME: Records, quantizes to full bars, overdubs, and replays MIDI events in a loop.
 
+import bisect
 import math
+
+
+def _order(stored: tuple) -> tuple:
+    """Sort key of a stored event: its position, then note-offs before note-ons."""
+    return stored[0], stored[1]
 
 
 class MidiLooper:
@@ -29,8 +35,15 @@ class MidiLooper:
         self.sample_rate  = sample_rate
         self.state        = self.STATE_STOPPED
 
-        # Recorded events: list of (sample_offset_in_loop, event_dict)
+        # Recorded events, kept in playing order: (sample_offset_in_loop, rank, event_dict).
+        # rank 0 for a note_off and 1 for anything else, so at the same moment a
+        # note ends before it starts again.
         self._events: list = []
+
+        # Keys pressed in the current recording or overdub pass and not yet let go:
+        # note -> how many times. Their releases are recorded; any still held when
+        # the pass stops are released at that point of the loop.
+        self._held: dict = {}
 
         # Loop length in samples (0 until first recording completes)
         self.loop_length_samples: int = 0
@@ -78,11 +91,13 @@ class MidiLooper:
         """
         if self.state == self.STATE_STOPPED:
             self._events             = []
+            self._held               = {}
             self.loop_length_samples = 0
             self.playback_pos        = 0
             self._record_start_pos   = 0
             self.state               = self.STATE_ARMED
         elif self.state == self.STATE_PLAYING:
+            self._held             = {}
             self._record_start_pos = self.playback_pos
             self.state             = self.STATE_OVERDUBBING
 
@@ -101,10 +116,14 @@ class MidiLooper:
             bars = max(1, min(bars, self.loop_bars))
             self.loop_length_samples = spb * bars
             self.total_bars          = bars
+            # Keys still down are let go where recording stopped (at the latest the
+            # loop's last sample), or they would sound on for ever
+            self._release_held(min(self.playback_pos, self.loop_length_samples) - 1)
             # Wrap playback head into the new loop boundary
             self.playback_pos        = self.playback_pos % self.loop_length_samples
             self.state               = self.STATE_PLAYING
         elif self.state == self.STATE_OVERDUBBING:
+            self._release_held((self.playback_pos - 1) % self.loop_length_samples)
             self.state = self.STATE_PLAYING
         elif self.state == self.STATE_PLAYING:
             self.state = self.STATE_STOPPED
@@ -122,6 +141,7 @@ class MidiLooper:
     def cmd_clear(self):
         """Erase all events and reset to stopped state."""
         self._events             = []
+        self._held               = {}
         self.loop_length_samples = 0
         self.playback_pos        = 0
         self.total_bars          = 0
@@ -151,7 +171,7 @@ class MidiLooper:
                 self.playback_pos      = 0
                 self._record_start_pos = 0
                 self.state             = self.STATE_RECORDING
-                self._events.append((0, dict(event)))
+                self._keep(0, event)
             return
 
         if self.state not in (self.STATE_RECORDING, self.STATE_OVERDUBBING):
@@ -159,7 +179,38 @@ class MidiLooper:
         pos = self.playback_pos + offset_in_buffer
         if self.loop_length_samples > 0:
             pos = pos % self.loop_length_samples
-        self._events.append((pos, dict(event)))
+        self._keep(pos, event)
+
+    def _keep(self, pos: int, event: dict):
+        """Record one event of the current pass.
+
+        A release is kept only for a key pressed in this pass: one held since
+        before it would otherwise cut the loop's own note of that pitch.
+        """
+        note = event.get('note')
+        if event.get('type') == 'note_on':
+            self._held[note] = self._held.get(note, 0) + 1
+        elif event.get('type') == 'note_off':
+            if not self._held.get(note):
+                return
+            self._held[note] -= 1
+        self._store(pos, event)
+
+    def _release_held(self, pos: int):
+        """Let go, at pos, of every key the pass recorded going down and not up."""
+        for note, count in self._held.items():
+            for _ in range(count):
+                self._store(pos, {'type': 'note_off', 'note': note, 'velocity': 0.0})
+        self._held = {}
+
+    def _store(self, pos: int, event: dict):
+        """Put an event into the loop in playing order."""
+        rank = 0 if event.get('type') == 'note_off' else 1
+        bisect.insort(self._events, (pos, rank, dict(event)), key=_order)
+
+    def events(self) -> list:
+        """The recorded events in playing order, as (position, event) pairs."""
+        return [(pos, event) for pos, _, event in self._events]
 
     # ── Per-buffer processing (called from _audio_callback) ───────────────────
 
@@ -198,15 +249,17 @@ class MidiLooper:
         end = pos + frame_count
         loop = self.loop_length_samples
 
-        for (ev_pos, ev) in self._events:
-            if pos <= ev_pos < end:
-                # Event falls within this buffer without wrapping
-                to_fire.append((ev_pos - pos, ev))
-            elif end > loop:
-                # Buffer crosses the loop boundary; check wrapped portion
-                wrapped_end = end - loop
-                if ev_pos < wrapped_end:
-                    to_fire.append((loop - pos + ev_pos, ev))
+        # The events are sorted, so only those inside this buffer are looked at
+        events = self._events
+        first = bisect.bisect_left(events, pos, key=lambda stored: stored[0])
+        last = bisect.bisect_left(events, end, key=lambda stored: stored[0], lo=first)
+        for ev_pos, _, ev in events[first:last]:
+            to_fire.append((ev_pos - pos, ev))
+        if end > loop:
+            # Buffer crosses the loop boundary: the start of the loop follows
+            wrapped = bisect.bisect_left(events, end - loop, key=lambda stored: stored[0])
+            for ev_pos, _, ev in events[:wrapped]:
+                to_fire.append((loop - pos + ev_pos, ev))
 
         self.playback_pos = end % loop
         self._update_position()
