@@ -10,6 +10,7 @@ from music.drum_clock import DrumClock
 from music.drum_kit import DrumKit
 from music.sample_player import SamplePlayer, shape_sample
 from music.tine_beam import tine_geometry
+from music.tine_rules import TINE_FIXED, TINE_HPF_MAX
 import threading
 import queue
 import random as _rnd
@@ -3332,6 +3333,14 @@ class SynthEngine:
         # rebuild the arp sequence rather than triggering voices directly.
         # drum_trigger events bypass the cap and are always processed immediately
         # so that all drums on a sequencer step fire in the same buffer.
+        stored = self._swap_settings(self._tine_overrides())
+        try:
+            self._process_note_events(pending_notes, note_events_processed)
+        finally:
+            self._swap_settings(stored)
+
+    def _process_note_events(self, pending_notes: list, note_events_processed: int):
+        """Act on one buffer's note events, at most three of them."""
         for e in pending_notes:
             if e['type'] == 'drum_trigger':
                 # Atomic drum trigger: apply this drum's params then immediately
@@ -3424,6 +3433,29 @@ class SynthEngine:
             'feg_amount_current':    0.0,
             'feg_amount_target':     0.0,
         }
+
+    def _tine_overrides(self) -> dict:
+        """The settings the tine waveform holds still, as engine attributes.
+
+        They are swapped in while notes are handled and rendered, so what the
+        player stored is still there when another waveform is chosen.
+        """
+        if self.waveform != "tine" or self._IS_ARM:
+            return {}
+        held = {name: TINE_FIXED[name]
+                for name in ("filter_routing", "lfo_target", "voice_type")}
+        for name in ("attack", "decay", "sustain"):
+            for attribute in (name, name + "_target", name + "_current"):
+                held[attribute] = TINE_FIXED[name]
+        for name in ("resonance", "hpf_resonance", "key_tracking"):
+            for attribute in (name + "_target", name + "_current"):
+                held[attribute] = TINE_FIXED[name]
+        for attribute in ("feg_amount", "feg_amount_target", "feg_amount_current"):
+            held[attribute] = TINE_FIXED["feg_amount"]
+        held.update(lfo_vco_mod=0.0, lfo_vcf_mod=0.0, lfo_vca_mod=0.0)
+        # Only the target: the smoothed value follows it and must keep moving
+        held["hpf_cutoff_target"] = min(self.hpf_cutoff_target, TINE_HPF_MAX)
+        return held
 
     def _swap_settings(self, settings: dict) -> dict:
         """Set engine attributes from settings and return the values they replaced."""
@@ -4129,6 +4161,7 @@ class SynthEngine:
                     v.feg_release_start = v.feg_time
 
     def _audio_callback(self, outdata, frame_count, time, status):
+        stored = {}   # settings the tine waveform replaces while this buffer is made
         try:
             # Count driver-level underruns/overruns without printing. print()
             # from the audio thread grabs the GIL and can itself cause more xruns.
@@ -4154,6 +4187,7 @@ class SynthEngine:
                 return
 
             self._process_midi_events()
+            stored = self._swap_settings(self._tine_overrides())
             self._update_voice_frequencies()
             if abs(self.amp_level_current - self.amp_level_target) > 0.0001:
                 self.amp_level_current = self.amp_level_current * self.amp_smoothing + self.amp_level_target * (1.0 - self.amp_smoothing)
@@ -5437,6 +5471,12 @@ class SynthEngine:
         except Exception:
             import traceback; traceback.print_exc()
             outdata.fill(0)
+        finally:
+            if stored:
+                self._swap_settings(stored)
+                # These mirror the stored targets, as they do after any buffer
+                self.attack, self.decay, self.sustain = (
+                    self.attack_target, self.decay_target, self.sustain_target)
 
     def note_on(self, note: int, velocity: int = 127):
         self.held_notes.add(note)

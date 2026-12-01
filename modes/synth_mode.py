@@ -1,4 +1,6 @@
 """Synth mode - Polyphonic synthesizer interface with preset management."""
+import contextlib
+import functools
 import collections
 import json
 import math
@@ -17,6 +19,7 @@ from textual.widget import Widget
 from textual.widgets import Label, Static
 
 from music.synth_engine import SynthEngine
+from music.tine_rules import TINE_FIXED, TINE_HPF_MAX
 from music.preset_manager import PresetManager, Preset, DEFAULT_PARAMS, PARAM_KEYS
 from music.factory_presets import get_factory_presets
 from components.header_widget import HeaderWidget
@@ -35,6 +38,15 @@ _SECTION_GRID = [
     ["lfo", "chorus", "fx",  "arpeggio", "mixer"   ],  # row 1 — modulation + effects
 ]
 _FLAT_SECTIONS = [s for row in _SECTION_GRID for s in row]  # linear order
+
+
+def _unless_fixed_on_tine(adjust):
+    """Skip a control's adjustment while the tine waveform holds that control still."""
+    @functools.wraps(adjust)
+    def guarded(self, *args, **kwargs):
+        if not self._tine_active():
+            return adjust(self, *args, **kwargs)
+    return guarded
 
 
 # The ARM build is kept as it is; the "tine" waveform is offered on the desktop only
@@ -337,6 +349,27 @@ class SynthMode(Widget):
     _TINE_OSCILLATOR_PARAMS = ["Wave", "Voicing", "Bark", "Knock", "Thickness",
                                "Octave", "Drive", "P.Decay"]
     _TINE_KNOB_STEP = 0.05
+    # Rows the tine waveform holds still (see music/tine_rules.py). Each is dimmed,
+    # marked "fixed" and skipped by the cursor: row name → (text, value widget)
+    _TINE_LOCKED = {
+        "amp_eg": {"Attack": ("Attack", "attack_display"),
+                   "Decay": ("Decay", "decay_display"),
+                   "Sustain": ("Sustain", "sustain_display")},
+        "filter_eg": {"Atk": ("Attack", "feg_attack_display"),
+                      "Dcy": ("Decay", "feg_decay_display"),
+                      "Sus": ("Sustain", "feg_sustain_display"),
+                      "Rel": ("Release", "feg_release_display"),
+                      "Amount": ("Amount", "feg_amount_display")},
+        "filter": {"HPF Pk": ("HPF Pk", "hpf_resonance_display"),
+                   "LPF Pk": ("LPF Pk", "resonance_display"),
+                   "Route": ("Route", "filter_routing_display"),
+                   "KTrack": ("KTrack", "key_tracking_display")},
+        "lfo": {"Target": ("Target", "lfo_target_display")},
+        "mixer": {"Voice Type": ("Voice Type", "voice_type_display")},
+    }
+    _TINE_DIMMED = 0.35
+    # Release times that still behave like a damper, for the dice
+    _TINE_DAMPER_RANGE = (0.05, 0.4)
     # Lines the top row of sections needs: the oscillator section with the tine knobs
     _TOP_ROW_LINES = 23
 
@@ -430,6 +463,7 @@ class SynthMode(Widget):
         self.tine_knock = params.get("tine_knock", 0.5)
         self.tine_voicing = params.get("tine_voicing", 0.33)
         self.tine_thickness = params.get("tine_thickness", 0.5)
+        self._focus_name: Optional[str] = None   # the row the cursor was last put on
         self.sine_mix   = params.get("sine_mix", 0.0)
         self.octave     = params["octave"]
         self.amp_level  = params["amp_level"]
@@ -1146,6 +1180,8 @@ class SynthMode(Widget):
                     # The deferred refresh below will update all displays once
                     # knob activity settles, avoiding repeated full redraws.
                     if param_name is not None and param_value is not None:
+                        if param_name == "hpf_cutoff" and self._tine_active():
+                            param_value = min(param_value, TINE_HPF_MAX)
                         setattr(self, param_name, param_value)
                         self._push_params_to_engine()
                         self._cc_pending_section = self._focus_section
@@ -1168,6 +1204,12 @@ class SynthMode(Widget):
         else:
             # Linear scale for all other parameters
             param_value = min_val + cc_normalized * (max_val - min_val)
+
+        if self._tine_active():
+            if param_name in TINE_FIXED:
+                return
+            if param_name == "hpf_cutoff":
+                param_value = min(param_value, TINE_HPF_MAX)
 
         # Immediate: update audio engine state only; UI refresh is deferred.
         setattr(self, param_name, param_value)
@@ -1209,6 +1251,8 @@ class SynthMode(Widget):
 
     def _set_focus(self, section: Optional[str], param: int = 0):
         old_sec = self._focus_section
+        if section is not None and not self._params_of(section):
+            section, param = "oscillator", 0     # every row there is held still
         # Save focus position when exiting focus mode (section=None from previously focused)
         if old_sec is not None and section is None:
             self._last_focus_section = old_sec
@@ -1225,6 +1269,8 @@ class SynthMode(Widget):
             n = len(self._params_of(section))
             param = min(param, n - 1) if n > 0 else 0
         self._focus_param   = param
+        rows = self._params_of(section)
+        self._focus_name    = rows[param] if param < len(rows) else None
         # Redraw affected section headers
         for sec in set(filter(None, [old_sec, section])):
             self._redraw_section_header(sec)
@@ -1255,15 +1301,29 @@ class SynthMode(Widget):
                 if name in self._TINE_KNOBS:
                     lbl.update(self._fmt_tine_label(name, active=active))
                 else:
-                    lbl.update(self._row_label(name, "", active=active))
+                    lbl.update(self._row_label(self._row_text(section, name), "",
+                                               active=active))
             except Exception:
                 pass
 
+    def _tine_active(self) -> bool:
+        return self.waveform == "tine" and not self._IS_ARM
+
     def _params_of(self, section: Optional[str]) -> list:
-        """The rows a section has on screen, top to bottom."""
-        if section == "oscillator" and self.waveform == "tine" and not self._IS_ARM:
+        """The rows of a section that can be selected, top to bottom."""
+        rows = self._SECTION_PARAMS.get(section, [])
+        if not self._tine_active():
+            return rows
+        if section == "oscillator":
             return self._TINE_OSCILLATOR_PARAMS
-        return self._SECTION_PARAMS.get(section, [])
+        locked = self._TINE_LOCKED.get(section, {})
+        return [name for name in rows if name not in locked]
+
+    def _row_text(self, section: str, name: str) -> str:
+        """What a row is called on screen."""
+        if section == "amp_eg" and name == "Release" and self._tine_active():
+            return "Damper"
+        return name
 
     def _row_label_id(self, section: str, name: str) -> str:
         if name in self._TINE_KNOBS:
@@ -1286,9 +1346,59 @@ class SynthMode(Widget):
                 for widget in self.query(selector):
                     found = True
                     widget.display = shown
-        if found and self._focus_section == "oscillator":
-            self._focus_param = min(self._focus_param, len(self._params_of("oscillator")) - 1)
-            self._redraw_param_labels("oscillator")
+        if not found:
+            return
+        # The values and the dimming depend on the waveform
+        self._display_cache.clear()
+        with self._as_heard():
+            self._refresh_values()
+        self._paint_locked_rows()
+        self._keep_focus_on_a_row()
+
+    def _paint_locked_rows(self) -> None:
+        """Dim and mark the rows the waveform holds still, and restore the others."""
+        tine = self._tine_active()
+        for section, rows in self._TINE_LOCKED.items():
+            self._redraw_param_labels(section)
+            for name, (title, display) in rows.items():
+                for label in self.query(f"#{self._row_label_id(section, name)}"):
+                    if tine:
+                        label.update(self._row_label(title, "[dim]fixed[/dim]"))
+                    elif not (self._focus_section == section
+                              and self._params_of(section)[self._focus_param] == name):
+                        label.update(self._row_label(title, ""))
+                widget = getattr(self, display, None)
+                if widget:
+                    widget.styles.text_opacity = self._TINE_DIMMED if tine else 1.0
+
+    def _keep_focus_on_a_row(self) -> None:
+        """After the rows change, stay on the same one or move to one that exists."""
+        section = self._focus_section
+        if section is None:
+            return
+        rows = self._params_of(section)
+        if not rows:
+            self._set_focus("oscillator", 0)
+            return
+        index = (rows.index(self._focus_name) if self._focus_name in rows
+                 else min(self._focus_param, len(rows) - 1))
+        self._set_focus(section, index)
+
+    @contextlib.contextmanager
+    def _as_heard(self):
+        """Show settings as the engine plays them, leaving the stored ones as they are."""
+        if not self._tine_active():
+            yield
+            return
+        heard = dict(TINE_FIXED, hpf_cutoff=min(self.hpf_cutoff, TINE_HPF_MAX))
+        stored = {name: getattr(self, name) for name in heard}
+        for name, value in heard.items():
+            setattr(self, name, value)
+        try:
+            yield
+        finally:
+            for name, value in stored.items():
+                setattr(self, name, value)
 
     def _redraw_help_bar(self):
         """No-op: help bar is now managed by MainScreen."""
@@ -1310,7 +1420,7 @@ class SynthMode(Widget):
         steps = 0
         while steps < len(_SECTION_GRID[r]):
             sec = _SECTION_GRID[r][nc]
-            if self._SECTION_PARAMS.get(sec, []):
+            if self._params_of(sec):
                 break
             nc = (nc - 1) % len(_SECTION_GRID[r])
             steps += 1
@@ -1326,7 +1436,7 @@ class SynthMode(Widget):
         steps = 0
         while steps < len(_SECTION_GRID[r]):
             sec = _SECTION_GRID[r][nc]
-            if self._SECTION_PARAMS.get(sec, []):
+            if self._params_of(sec):
                 break
             nc = (nc + 1) % len(_SECTION_GRID[r])
             steps += 1
@@ -1349,12 +1459,12 @@ class SynthMode(Widget):
             c = min(c, len(_SECTION_GRID[nr]) - 1)
             new_sec = _SECTION_GRID[nr][c]
             # Skip if this section has no parameters
-            if not self._SECTION_PARAMS.get(new_sec, []):
+            if not self._params_of(new_sec):
                 # Try left in the same row
                 for offset in range(1, len(_SECTION_GRID[nr])):
                     try_c = (c - offset) % len(_SECTION_GRID[nr])
                     try_sec = _SECTION_GRID[nr][try_c]
-                    if self._SECTION_PARAMS.get(try_sec, []):
+                    if self._params_of(try_sec):
                         new_sec = try_sec
                         c = try_c
                         break
@@ -1378,12 +1488,12 @@ class SynthMode(Widget):
             c = min(c, len(_SECTION_GRID[nr]) - 1)
             new_sec = _SECTION_GRID[nr][c]
             # Skip if this section has no parameters
-            if not self._SECTION_PARAMS.get(new_sec, []):
+            if not self._params_of(new_sec):
                 # Try left in the same row
                 for offset in range(1, len(_SECTION_GRID[nr])):
                     try_c = (c - offset) % len(_SECTION_GRID[nr])
                     try_sec = _SECTION_GRID[nr][try_c]
-                    if self._SECTION_PARAMS.get(try_sec, []):
+                    if self._params_of(try_sec):
                         new_sec = try_sec
                         c = try_c
                         break
@@ -1721,6 +1831,7 @@ class SynthMode(Widget):
             self.master_volume_display.update(self._fmt_knob(self.master_volume, 0.0, 1.0, f"{int(self.master_volume * 100)}%"))
         self._autosave_state()
 
+    @_unless_fixed_on_tine
     def _do_adjust_voice_type(self, direction: str = "right"):
         """Cycle through voice type modes: mono → poly → unison → mono"""
         modes = ["mono", "poly", "unison"]
@@ -1750,6 +1861,7 @@ class SynthMode(Widget):
         self._mark_dirty()
         self._autosave_state()
 
+    @_unless_fixed_on_tine
     def _do_adjust_resonance(self, direction: str = "up"):
         step = 0.01 * self._focus_accel_mult  # 0.01 internal = 0.1 on 0-10 display scale
         self.resonance = min(1.0, self.resonance + step) if direction == "up" else max(0.0, self.resonance - step)
@@ -1761,13 +1873,16 @@ class SynthMode(Widget):
 
     def _do_adjust_hpf_cutoff(self, direction: str = "up"):
         accel_ratio = 1.15 ** self._focus_accel_mult if self._focus_accel_mult > 1.0 else 1.15
-        self.hpf_cutoff = min(4000.0, self.hpf_cutoff * accel_ratio) if direction == "up" else max(20.0, self.hpf_cutoff / accel_ratio)
+        top = TINE_HPF_MAX if self._tine_active() else 4000.0
+        current = min(self.hpf_cutoff, top)
+        self.hpf_cutoff = min(top, current * accel_ratio) if direction == "up" else max(20.0, current / accel_ratio)
         self.synth_engine.update_parameters(hpf_cutoff=self.hpf_cutoff)
         if self.hpf_cutoff_display:
             self.hpf_cutoff_display.update(self._fmt_hpf_cutoff())
         self._mark_dirty()
         self._autosave_state()
 
+    @_unless_fixed_on_tine
     def _do_adjust_hpf_resonance(self, direction: str = "up"):
         step = 0.01 * self._focus_accel_mult  # 0.01 internal = 0.1 on 0-10 display scale
         self.hpf_resonance = min(1.0, self.hpf_resonance + step) if direction == "up" else max(0.0, self.hpf_resonance - step)
@@ -1780,6 +1895,7 @@ class SynthMode(Widget):
     # Key tracking cycles through 5 discrete steps (0%, 25%, 50%, 75%, 100%)
     _KEY_TRACKING_STEPS = [0.0, 0.25, 0.5, 0.75, 1.0]
 
+    @_unless_fixed_on_tine
     def _do_step_key_tracking(self, direction: str = "up"):
         steps = self._KEY_TRACKING_STEPS
         # Find the nearest step index to the current value
@@ -1809,6 +1925,7 @@ class SynthMode(Widget):
         self._mark_dirty()
         self._autosave_state()
 
+    @_unless_fixed_on_tine
     def _do_cycle_filter_routing(self, direction: str = "up"):
         opts = self._FILTER_ROUTING_OPTIONS
         idx = opts.index(self.filter_routing) if self.filter_routing in opts else 0
@@ -1835,6 +1952,7 @@ class SynthMode(Widget):
         self._mark_dirty()
         self._autosave_state()
 
+    @_unless_fixed_on_tine
     def _do_adjust_attack(self, direction: str = "up"):
         # Apply acceleration multiplier to the adjustment ratio (for focus-mode smooth acceleration)
         accel_ratio = 1.15 ** self._focus_accel_mult if self._focus_accel_mult > 1.0 else 1.15
@@ -1845,6 +1963,7 @@ class SynthMode(Widget):
         self._mark_dirty()
         self._autosave_state()
 
+    @_unless_fixed_on_tine
     def _do_adjust_decay(self, direction: str = "up"):
         accel_ratio = 1.15 ** self._focus_accel_mult if self._focus_accel_mult > 1.0 else 1.15
         self.decay = min(5.0, self.decay * accel_ratio) if direction == "up" else max(0.005, self.decay / accel_ratio)
@@ -1854,6 +1973,7 @@ class SynthMode(Widget):
         self._mark_dirty()
         self._autosave_state()
 
+    @_unless_fixed_on_tine
     def _do_adjust_sustain(self, direction: str = "up"):
         step = 0.01 * self._focus_accel_mult  # Apply focus-mode acceleration to step (0.01 = 1% for ultra-fine control)
         self.sustain = min(1.0, self.sustain + step) if direction == "up" else max(0.0, self.sustain - step)
@@ -1900,6 +2020,7 @@ class SynthMode(Widget):
             self.lfo_shape_display.update(self._fmt_lfo_shape())
         self._mark_dirty(); self._autosave_state()
 
+    @_unless_fixed_on_tine
     def _do_cycle_lfo_target(self, direction: str = "up"):
         targets = ["all", "vco", "vcf", "vca"]
         delta = 1 if direction == "up" else -1
@@ -2012,6 +2133,7 @@ class SynthMode(Widget):
 
     # ── Filter EG mutators ────────────────────────────────────────
 
+    @_unless_fixed_on_tine
     def _do_adjust_feg_attack(self, direction: str):
         step = 0.01 if self.feg_attack < 0.1 else (0.05 if self.feg_attack < 1.0 else 0.1)
         step *= self._focus_accel_mult  # Apply focus-mode acceleration
@@ -2020,6 +2142,7 @@ class SynthMode(Widget):
         if self.feg_attack_display: self.feg_attack_display.update(self._fmt_time(self.feg_attack))
         self._mark_dirty(); self._autosave_state()
 
+    @_unless_fixed_on_tine
     def _do_adjust_feg_decay(self, direction: str):
         step = 0.01 if self.feg_decay < 0.1 else (0.05 if self.feg_decay < 1.0 else 0.1)
         step *= self._focus_accel_mult  # Apply focus-mode acceleration
@@ -2028,6 +2151,7 @@ class SynthMode(Widget):
         if self.feg_decay_display: self.feg_decay_display.update(self._fmt_time(self.feg_decay))
         self._mark_dirty(); self._autosave_state()
 
+    @_unless_fixed_on_tine
     def _do_adjust_feg_sustain(self, direction: str):
         # 1% steps with focus-mode acceleration, matching amp sustain behaviour.
         step = 0.01 * self._focus_accel_mult
@@ -2036,6 +2160,7 @@ class SynthMode(Widget):
         if self.feg_sustain_display: self.feg_sustain_display.update(self._fmt_knob(self.feg_sustain, 0.0, 1.0, f"{int(self.feg_sustain * 100)}%"))
         self._mark_dirty(); self._autosave_state()
 
+    @_unless_fixed_on_tine
     def _do_adjust_feg_release(self, direction: str):
         step = 0.01 if self.feg_release < 0.1 else (0.05 if self.feg_release < 1.0 else 0.1)
         step *= self._focus_accel_mult  # Apply focus-mode acceleration
@@ -2044,6 +2169,7 @@ class SynthMode(Widget):
         if self.feg_release_display: self.feg_release_display.update(self._fmt_time(self.feg_release))
         self._mark_dirty(); self._autosave_state()
 
+    @_unless_fixed_on_tine
     def _do_adjust_feg_amount(self, direction: str):
         # Adaptive steps: 1% near zero for fine control, 5% for sweeping.
         # Threshold at ±20% so precise zero-crossing edits are easy.
@@ -3177,6 +3303,10 @@ class SynthMode(Widget):
 
     def action_randomize(self):
         """Roll the dice — generate musically useful random synth parameters."""
+        if self._tine_active():
+            self._roll_tine()
+            self._finish_randomize()
+            return
         self.waveform = random.choice(["pure_sine", "sine", "square", "sawtooth", "triangle", "semicircle", "pointy"])
         self.octave = random.choices([-2, -1, 0, 1, 2], weights=[1, 2, 4, 2, 1])[0]
         self.amp_level = 0.95  # Always set to 95% (not randomized)
@@ -3202,7 +3332,25 @@ class SynthMode(Widget):
         # Randomize Filter EG amount only; timing params stay at defaults for musicality
         self.feg_amount = round(random.uniform(0.5, 1.0), 2)
         self.synth_engine.update_parameters(feg_amount=self.feg_amount)
+        self._finish_randomize()
 
+    def _roll_tine(self) -> None:
+        """Random settings for the electric piano, among the controls it leaves open."""
+        for name in self._TINE_KNOBS.values():
+            setattr(self, name, round(random.uniform(0.0, 1.0), 2))
+        self.partial_decay = round(random.uniform(0.2, 0.8), 2)
+        self.amp_level = 0.95
+        self.cutoff = round(10 ** random.uniform(math.log10(1500), math.log10(9000)), 1)
+        self.hpf_cutoff = round(10 ** random.uniform(math.log10(20), math.log10(150)), 1)
+        low, high = self._TINE_DAMPER_RANGE
+        self.release = round(10 ** random.uniform(math.log10(low), math.log10(high)), 4)
+        # Tremolo on some of the rolls only
+        self.lfo_shape = random.choice(["sine", "triangle"])
+        self.lfo_freq = round(random.uniform(2.0, 6.5), 2)
+        self.lfo_depth = random.choice([0.0, 0.0, round(random.uniform(0.3, 1.0), 2)])
+
+    def _finish_randomize(self) -> None:
+        """Send rolled settings to the engine and show them as an unsaved patch."""
         # Enqueue mute gate BEFORE the param update so the engine fades out
         # before the new waveform/octave/envelope params take effect — this
         # prevents a click on any currently held notes.  Both events are drained
@@ -3262,7 +3410,8 @@ class SynthMode(Widget):
         # ── Filter ────────────────────────────────────────────────
         elif sec == "filter":
             if name == "HPF Cut":
-                self.hpf_cutoff = round(10 ** random.uniform(math.log10(20), math.log10(3000)), 1)
+                top = TINE_HPF_MAX if self._tine_active() else 3000.0
+                self.hpf_cutoff = round(10 ** random.uniform(math.log10(20), math.log10(top)), 1)
                 self.synth_engine.update_parameters(hpf_cutoff=self.hpf_cutoff)
                 if self.hpf_cutoff_display: self.hpf_cutoff_display.update(self._fmt_hpf_cutoff())
             elif name == "HPF Pk":
@@ -3300,7 +3449,9 @@ class SynthMode(Widget):
                 self.synth_engine.update_parameters(sustain=self.sustain)
                 if self.sustain_display: self.sustain_display.update(self._fmt_knob(self.sustain, 0.0, 1.0, f"{int(self.sustain * 100)}%"))
             elif name == "Release":
-                self.release = round(10 ** random.uniform(math.log10(0.008), math.log10(3.0)), 4)
+                low, high = (self._TINE_DAMPER_RANGE if self._tine_active()
+                             else (0.008, 3.0))
+                self.release = round(10 ** random.uniform(math.log10(low), math.log10(high)), 4)
                 self.synth_engine.update_parameters(release=self.release)
                 if self.release_display: self.release_display.update(self._fmt_time(self.release))
             elif name == "Vel":
@@ -3435,11 +3586,15 @@ class SynthMode(Widget):
             widget.update(value)
 
     def _refresh_all_displays(self):
+        with self._as_heard():
+            self._refresh_values()
+        self._refresh_tine_knobs()
+        self._sync_tine_rows()
+
+    def _refresh_values(self):
         u = self._update_display
         u("waveform",       self.waveform_display,        self._fmt_waveform())
         u("waveform_shape", self.waveform_shape_display,   self._fmt_waveform_shape())
-        self._refresh_tine_knobs()
-        self._sync_tine_rows()
         u("noise",          self.noise_display,            self._fmt_knob(self.noise_level, 0.0, 1.0, f"{int(self.noise_level * 100)}%"))
         u("partial_decay",  self.partial_decay_display,    self._fmt_knob(self.partial_decay, 0.0, 1.0, f"{int(self.partial_decay * 100)}%"))
         u("octave",         self.octave_display,           self._fmt_octave())

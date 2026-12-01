@@ -118,10 +118,9 @@ def test_notes_of_a_chord_move_independently():
     assert len(rates) == 4 and len(set(rates)) == 4
 
 
-@pytest.mark.parametrize("voice_type", ["poly", "mono"])
-def test_playing_a_released_note_again_does_not_click(voice_type):
+def test_playing_a_released_note_again_does_not_click():
     for seed in range(5):
-        engine = tine(seed=seed, voice_type=voice_type)
+        engine = tine(seed=seed)
         engine.note_on(60, 110)
         first = render(engine, 1.5)
         engine.note_off(60)

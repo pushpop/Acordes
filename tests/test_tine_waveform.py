@@ -253,15 +253,6 @@ def test_playing_a_released_note_again_does_not_click():
     assert biggest_step(joined, 1.54, 1.65) <= biggest_step(first, 0.0, 0.2) * 1.3
 
 
-def test_striking_a_held_mono_note_again_does_not_click():
-    engine = make_engine(**{**PLAIN, "voice_type": "mono"})
-    engine.note_on(60, 110)
-    first = render(engine, 1.5)
-    engine.note_on(60, 110)
-    joined = np.concatenate([first, render(engine, 0.5)])
-    assert biggest_step(joined, 1.45, 1.6) <= biggest_step(first, 0.0, 0.2) * 1.3
-
-
 def test_releasing_a_note_stops_it():
     engine = make_engine(**PLAIN)
     engine.note_on(60, 100)
@@ -347,10 +338,10 @@ def test_no_two_knocks_are_the_same():
     assert loudness(third, 0.0, 0.05) == pytest.approx(loudness(second, 0.0, 0.05), rel=0.2)
 
 
-def test_playing_a_released_mono_note_again_knocks_again():
+def test_playing_a_released_note_again_knocks_again():
     results = []
     for amount in (0.0, 1.0):
-        engine = make_engine(**{**PLAIN, "voice_type": "mono", "tine_knock": amount})
+        engine = make_engine(**{**PLAIN, "tine_knock": amount})
         engine._tine_rng = np.random.default_rng(7)
         engine.note_on(60, 110)
         render(engine, 0.5)

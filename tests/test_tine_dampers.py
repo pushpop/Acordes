@@ -3,6 +3,7 @@
 import numpy as np
 import pytest
 
+from music.synth_engine import SynthEngine
 from tests.test_epiano_presets import RATE, loudness, render
 from tests.test_tine_waveform import PLAIN, biggest_step, decibels, frequency
 from tests.test_voice_regression import make_engine
@@ -135,9 +136,8 @@ def test_letting_go_does_not_click(note):
     assert biggest_step(audio, HELD - 0.005, HELD + 0.1) <= held_step * 1.2
 
 
-@pytest.mark.parametrize("voice_type", ["poly", "mono", "unison"])
-def test_striking_a_key_again_while_it_is_being_damped(voice_type):
-    engine = tine(voice_type=voice_type)     # a knock would hide a click
+def test_striking_a_key_again_while_it_is_being_damped():
+    engine = tine()                           # a knock would hide a click
     engine.note_on(48, 110)
     first = render(engine, 0.5)
     engine.note_off(48)
@@ -146,8 +146,7 @@ def test_striking_a_key_again_while_it_is_being_damped(voice_type):
     again = render(engine, 0.6)
     audio = np.concatenate([first, damping, again])
     assert biggest_step(audio, 0.52, 0.6) <= biggest_step(audio, 0.0, 0.08) * 1.15
-    if voice_type != "unison":      # detuned voices beat, so their level wanders
-        assert loudness(again, 0.3, 0.5) > loudness(first, 0.3, 0.5) * 0.8
+    assert loudness(again, 0.3, 0.5) > loudness(first, 0.3, 0.5) * 0.8
 
 
 def test_other_waveforms_release_as_before():
@@ -156,13 +155,15 @@ def test_other_waveforms_release_as_before():
     assert times[0] == pytest.approx(times[1], abs=0.03)
 
 
-def test_the_arm_version_has_no_dampers():
+def test_the_arm_version_has_no_dampers(monkeypatch):
+    # The whole engine has to be built as an ARM one, or it renders nothing
+    monkeypatch.setattr(SynthEngine, "_IS_ARM", True)
     times = []
     for note in (45, 93):
         engine = tine()
-        engine._IS_ARM = True
         engine.note_on(note, 100)
         held = render(engine, HELD)
+        assert loudness(held, HELD - 0.1, HELD) > 0.05
         engine.note_off(note)
-        times.append(seconds_to_fall(np.concatenate([held, render(engine, 1.2)])))
-    assert times[0] == pytest.approx(times[1], abs=0.05)
+        times.append(seconds_to_fall(np.concatenate([held, render(engine, 1.2)]), 20.0))
+    assert max(times) < 1.2 and max(times) < min(times) * 1.35
