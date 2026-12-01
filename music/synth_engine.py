@@ -730,6 +730,10 @@ class SynthEngine:
     _LOAD_HIGH = 0.65            # callback time / buffer time above which the budget shrinks
     _LOAD_LOW = 0.45             # below which the budget grows back
     _TAIL_FADE_S = 0.03          # time constant of a tail fade-out
+    # Desktop chorus: each tap sweeps upward from this delay, by up to this much at
+    # full depth; left and right sweep in opposite directions for width
+    _CHORUS_CENTRE_S = 0.007
+    _CHORUS_SWEEP_S = 0.005
     _LOOPER_CLICK_LEVEL = 0.045   # peak of the looper's click on most beats
     _LOOPER_CLICK_ACCENT = 0.07   # and on the first beat of each bar
     _TAIL_FLOOR = 0.003          # release tails below this level (-50 dB) are faded out
@@ -4296,6 +4300,24 @@ class SynthEngine:
             click[1] = pos + frame_count
         self._looper_clicks = [c for c in self._looper_clicks if c[1] < len(c[0])]
 
+    def _chorus_tap_delays(self, phases: np.ndarray, depth_ramp: np.ndarray,
+                           rate: float) -> tuple:
+        """Delays in samples of one chorus tap, for the left and the right channel.
+
+        The delay rises from the centre and falls back, never below it, so the
+        sweep never stops against a floor. The right channel moves opposite to
+        the left, as in analogue stereo choruses, which gives width while their
+        sum stays a plain chorus. The sweep is kept slow enough that the tap
+        never reads backwards in time.
+        """
+        centre = self._CHORUS_CENTRE_S * self.sample_rate
+        sweep = min(self._CHORUS_SWEEP_S * self.sample_rate,
+                    float(self.sample_rate) / (np.pi * max(0.01, float(rate))))
+        swing = np.sin(phases) * (0.5 * sweep) * depth_ramp
+        lift = (0.5 * sweep) * depth_ramp
+        return ((centre + lift + swing).astype(np.float32),
+                (centre + lift - swing).astype(np.float32))
+
     def _publish_looper_state(self) -> None:
         """Write the looper's state where the screen reads it.
 
@@ -5261,20 +5283,25 @@ class SynthEngine:
                 sample_f = idx_fc + 1.0
                 for vi in range(n_voices):
                     phases  = (self._chorus_phases[vi] + phase_inc * sample_f) % (2.0 * np.pi)
-                    # Fractional delay using the smoothed depth ramp and the
-                    # rate-limited sweep window. Linear interpolation between
-                    # adjacent buffer samples eliminates zipper noise from
-                    # integer-quantized read positions.
-                    delay_f = np.clip(
-                        float(base_dly) + np.sin(phases) * depth_ramp * max_safe_dly_s,
-                        1.0, float(buf_len - 2),
-                    ).astype(np.float32)
-                    delay_i = delay_f.astype(np.int32)
-                    frac    = delay_f - delay_i
-                    rp0 = (write_pos - delay_i    ) % buf_len
-                    rp1 = (write_pos - delay_i - 1) % buf_len
-                    wet_l += self._chorus_buf_l[rp0] * (1.0 - frac) + self._chorus_buf_l[rp1] * frac
-                    wet_r += self._chorus_buf_r[rp0] * (1.0 - frac) + self._chorus_buf_r[rp1] * frac
+                    if self._IS_ARM:
+                        # Fractional delay using the smoothed depth ramp and the
+                        # rate-limited sweep window. Linear interpolation between
+                        # adjacent buffer samples eliminates zipper noise from
+                        # integer-quantized read positions.
+                        delay_f = np.clip(
+                            float(base_dly) + np.sin(phases) * depth_ramp * max_safe_dly_s,
+                            1.0, float(buf_len - 2),
+                        ).astype(np.float32)
+                        delays = (delay_f, delay_f)
+                    else:
+                        delays = self._chorus_tap_delays(phases, depth_ramp, self.chorus_rate)
+                    for delay_f, buf, wet in ((delays[0], self._chorus_buf_l, wet_l),
+                                              (delays[1], self._chorus_buf_r, wet_r)):
+                        delay_i = delay_f.astype(np.int32)
+                        frac    = delay_f - delay_i
+                        rp0 = (write_pos - delay_i    ) % buf_len
+                        rp1 = (write_pos - delay_i - 1) % buf_len
+                        wet += buf[rp0] * (1.0 - frac) + buf[rp1] * frac
                     self._chorus_phases[vi] = float(phases[-1])
                 self._chorus_write = int((write_pos[-1] + 1) % buf_len)
 
