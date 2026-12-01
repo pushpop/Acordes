@@ -56,6 +56,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 **Factory presets** - the preset browser (`n`) gains Keys and Brass categories and twelve new sounds modelled on well-known ones: Funky Clav, Funk Mini Bass, Acid Line, Reese Growl, Supersaw Lead, Chiptune Lead, Theremin, Stadium Brass, Film Brass Pad, String Machine, Music Box and Upside Down Arp. Its sixteen basses now use the engine's own settings, so their LFOs work, and they let go within 0.3 s. Six of the tine electric piano presets get a gentle stereo chorus (Stage and Funk stay dry).
 
+**Filter** - on the desktop the filter now follows its envelope and LFO every 64 samples instead of once per buffer through two lags, so fast filter envelopes snap as set: a 3 ms attack now reaches its peak, where before it got less than half way. A still filter costs the same as before, and a moving one is rebuilt only as often as it moves. The varicap shading now darkens hard-hit notes a little at the attack and lets them recover, instead of cutting every cutoff by a fixed 12%, so presets sound slightly brighter.
+
 **Compendium icons and accented names** - on computers whose default text encoding is not UTF-8, the category icons and names such as Maurice André showed as odd letters. The data files are now always read as UTF-8.
 
 **Tambor help bar** (desktop only) - the second line of keys wrapped onto a third line in a 120-column terminal. The two fill keys now share one entry, `F/G: Fill/Play`.

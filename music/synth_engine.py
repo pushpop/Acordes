@@ -340,6 +340,8 @@ class Voice:
         # previous buffer so we can apply an exponential lag instead of a discrete jump.
         # Initialized to 0.0 on every trigger so the FEG always starts from silence.
         self.feg_offset_smooth: float = 0.0
+        # Desktop: the low-pass cutoff at the end of the last buffer while it moves
+        self.filter_motion_fl: float = -1.0
 
         # ARM Lite fast filter: scipy sosfilt and lfilter state per voice per rank.
         # None = uninitialised (allocated on first use or after voice.reset()).
@@ -738,6 +740,13 @@ class SynthEngine:
     # map the four taps (0, 90, 180, 270 degrees) onto each other and leave four
     # voices in mono; another eighth keeps the two sides apart for one to four voices.
     _CHORUS_RIGHT_PHASE = 1.25 * np.pi
+    # Desktop filter motion: the envelope and the filter LFO move the low-pass every
+    # this many samples, through a short glide that keeps the steps inaudible
+    _FILTER_STEP = 64
+    _FILTER_GLIDE_S = 0.0015
+    # Steps whose cutoffs stay within this ratio share one filter build, so a slow
+    # LFO costs one or two builds a buffer and a fast envelope up to one per step
+    _FILTER_STEP_RATIO = 1.02
     _LOOPER_CLICK_LEVEL = 0.045   # peak of the looper's click on most beats
     _LOOPER_CLICK_ACCENT = 0.07   # and on the first beat of each bar
     _TAIL_FLOOR = 0.003          # release tails below this level (-50 dB) are faded out
@@ -2804,6 +2813,42 @@ class SynthEngine:
 
         return out, lp, bp
 
+    def _lpf_in_steps(self, voice: Voice, samples: np.ndarray, steps: np.ndarray,
+                      rank: int) -> np.ndarray:
+        """Run the low-pass with a new cutoff every _FILTER_STEP samples.
+
+        The filter state carries across the steps (see _sosfilt_tv), so moving the
+        cutoff between them does not step the output. Neighbouring steps with nearly
+        the same cutoff are run as one.
+        """
+        out = np.empty(len(samples), dtype=np.float32)
+        zi_name = "_arm_lpf_zi_r1" if rank == 1 else "_arm_lpf_zi_r2"
+        hist_name = "_arm_lpf_hist_r1" if rank == 1 else "_arm_lpf_hist_r2"
+        zi, hist = getattr(voice, zi_name), getattr(voice, hist_name)
+        size = self._FILTER_STEP
+        starts = list(range(0, len(samples), size))
+        if len(starts) > 1 and len(samples) - starts[-1] < 2:
+            starts.pop()          # a scrap too short to carry the state joins the step before
+        cutoffs = [float(steps[min(i, len(steps) - 1)]) for i in range(len(starts))]
+        # Join neighbouring steps whose cutoffs stay close; each group is one build
+        groups, first = [], 0
+        for i in range(1, len(starts) + 1):
+            if (i == len(starts) or not
+                    (1.0 / self._FILTER_STEP_RATIO <= cutoffs[i] / cutoffs[first]
+                     <= self._FILTER_STEP_RATIO)):
+                groups.append((first, i))
+                first = i
+        for a, b in groups:
+            start = starts[a]
+            end = starts[b] if b < len(starts) else len(samples)
+            cutoff = cutoffs[(a + b - 1) // 2]
+            sos = self._design_biquad_lpf_sos(cutoff, voice.smooth_resonance)
+            y, zi, hist = self._sosfilt_tv(sos, samples[start:end], zi, hist)
+            out[start:end] = y
+        setattr(voice, zi_name, zi)
+        setattr(voice, hist_name, hist)
+        return out
+
     def _sosfilt_tv(self, sos: np.ndarray, x: np.ndarray, zi, hist):
         """Run biquad sections with coefficients that may change between buffers.
 
@@ -2851,7 +2896,8 @@ class SynthEngine:
             sig = y
         return sig, zi, new_hist
 
-    def _apply_filter(self, voice: Voice, samples: np.ndarray, rank: int = 1, cutoff_mod: float = 1.0) -> np.ndarray:
+    def _apply_filter(self, voice: Voice, samples: np.ndarray, rank: int = 1, cutoff_mod: float = 1.0,
+                      motion: Optional[tuple] = None) -> np.ndarray:
         """MS-20 style dual filter: resonant SVF HPF → Ladder LPF in series.
 
         HPF stage uses the Chamberlin SVF HP output — hpf_cutoff_current + hpf_resonance_current.
@@ -2859,6 +2905,10 @@ class SynthEngine:
         Both stages are modulated by key tracking and velocity.
         Per-voice SVF integrator states (svf*_lp/bp) are repurposed for the HPF stage;
         the SVF slots are no longer used for the LPF since the ladder always handles that.
+
+        motion (desktop) is (envelope offsets in Hz, LFO multipliers), one value per
+        _FILTER_STEP samples, either of them None. The low-pass then follows them step
+        by step; the knob and key tracking keep their slower per-buffer glide.
         """
         # Key tracking: shift cutoff proportionally with the actual sounding pitch.
         # Reference is C4 at the current octave setting — track_mult = 1.0 there.
@@ -2923,14 +2973,51 @@ class SynthEngine:
         # discharges slowly through a bleed resistor (~300 ms half-life).
         # The asymmetric attack/decay is what gives real varicap circuits their
         # "punch" — the filter darkens on the transient and drifts back slowly.
+        varicap = 1.0
         if fl_lpf > 0.0:
-            peak_level = float(np.max(np.abs(samples)))
+            if self._IS_ARM:
+                peak_level = float(np.max(np.abs(samples)))
+            elif voice.note_active and voice.envelope_time < len(samples) / self.sample_rate:
+                # Desktop: the oscillator always runs at full level before the amp
+                # envelope, so measuring it only ever gave a fixed cut. Instead a
+                # strike charges the varicap by how hard it was played, at the attack
+                peak_level = float(np.clip(voice.velocity, 0.0, 1.0)) ** 2
+            else:
+                peak_level = 0.0
             if peak_level > voice.cap_env:
                 voice.cap_env = peak_level                                      # instant attack
             else:
                 voice.cap_env *= self._CAP_PEAK_DECAY ** len(samples)           # ~300 ms decay
-            fl_lpf = fl_lpf * (1.0 - self._CAP_VARICAP_DEPTH * voice.cap_env)
+            varicap = 1.0 - self._CAP_VARICAP_DEPTH * voice.cap_env
+            fl_lpf = fl_lpf * varicap
             fl_lpf = float(np.clip(fl_lpf, 20.0, 20000.0))
+
+        # Desktop: the cutoff of each filter step, where the envelope or LFO moves it
+        steps = None
+        if motion is not None and not self._IS_ARM:
+            feg_hz, lfo = motion
+            if feg_hz is not None or lfo is not None:
+                base = voice.smooth_fl_lpf
+                targets = np.full(-(-len(samples) // self._FILTER_STEP), base)
+                if feg_hz is not None:
+                    targets = targets + feg_hz * track_mult
+                if lfo is not None:
+                    targets = targets * lfo
+                targets = np.clip(targets * varicap, 20.0, 20000.0)
+                glide = math.exp(-self._FILTER_STEP / (self._FILTER_GLIDE_S * self.sample_rate))
+                y = voice.filter_motion_fl if voice.filter_motion_fl > 0.0 else float(targets[0])
+                steps = np.empty_like(targets)
+                for i, target in enumerate(targets):
+                    y = y * glide + float(target) * (1.0 - glide)
+                    steps[i] = y
+                voice.filter_motion_fl = y
+                if steps.max() <= steps.min() * 1.005:
+                    fl_lpf = float(steps[-1])           # barely moving: one pass will do
+                    steps = None
+                else:
+                    fl_lpf = float(steps[-1])
+            else:
+                voice.filter_motion_fl = fl_lpf
 
         # ── scipy fast path: biquad IIR (C code, GIL-free, ~100x faster) ───────
         # Replaces the per-sample Python loops for both HPF and LPF stages.
@@ -2963,6 +3050,8 @@ class SynthEngine:
                 np.tanh(samples, out=samples)
                 np.multiply(samples, np.float32(2.0), out=samples)
             # LPF stage: 2-section SOS (4-pole, 24dB/oct cascade)
+            if steps is not None:
+                return self._lpf_in_steps(voice, samples, steps, rank)
             lpf_sos = self._design_biquad_lpf_sos(fl_lpf, voice.smooth_resonance)
             if rank == 1:
                 filtered, voice._arm_lpf_zi_r1, voice._arm_lpf_hist_r1 = self._sosfilt_tv(
@@ -3018,18 +3107,32 @@ class SynthEngine:
         Used to capture the exact level at note-off so feg_release_level is correct
         regardless of which ADSR phase the FEG was in (attack, decay, or sustain=0).
         """
-        t = voice.feg_time
+        return float(self._feg_levels_at(voice, np.array([voice.feg_time]))[0])
+
+    def _feg_levels_at(self, voice: Voice, times: np.ndarray) -> np.ndarray:
+        """Filter envelope levels (0.0 to 1.0) of a voice at the given envelope times."""
         if voice.feg_is_releasing:
-            t_rel = max(0.0, t - voice.feg_release_start)
-            return float(np.clip(voice.feg_release_level * np.exp(-t_rel / max(0.001, self.feg_release)), 0.0, 1.0))
+            t_rel = np.maximum(0.0, times - voice.feg_release_start)
+            return np.clip(voice.feg_release_level * np.exp(-t_rel / max(0.001, self.feg_release)),
+                           0.0, 1.0)
         atk = max(0.001, self.feg_attack)
         dcy = max(0.001, self.feg_decay)
         sus = float(np.clip(self.feg_sustain, 0.0, 1.0))
-        if t < atk:
-            return float(t / atk)
-        elif t < atk + dcy:
-            return float(1.0 - ((t - atk) / dcy) * (1.0 - sus))
-        return sus
+        decay = 1.0 - ((times - atk) / dcy) * (1.0 - sus)
+        return np.clip(np.where(times < atk, times / atk,
+                                np.where(times < atk + dcy, decay, sus)), 0.0, 1.0)
+
+    def _feg_curve(self, voice: Voice, frame_count: int, steps: int) -> Optional[np.ndarray]:
+        """The filter envelope's cutoff offset (Hz) in the middle of each filter step.
+
+        None when the envelope is off. Advances the voice's envelope clock.
+        """
+        if self.feg_amount_current == 0.0 and self.feg_amount_target == 0.0:
+            return None
+        dt = frame_count / self.sample_rate
+        times = voice.feg_time + (np.arange(steps) + 0.5) * (dt / steps)
+        voice.feg_time += dt
+        return self.feg_amount_current * self._FEG_MAX_SWEEP_HZ * self._feg_levels_at(voice, times)
 
     def _compute_feg_value(self, voice: Voice, num_samples: int) -> float:
         """Compute the Filter EG scalar (0.0–1.0) for the current buffer.
@@ -4997,10 +5100,23 @@ class SynthEngine:
                     # Coefficient 0.88 ≈ 41ms settling at 256/48kHz — slower lag reduces
                     # per-buffer filter sweep rate, smoothing FEG-induced transients on
                     # MONO/UNISON note steals without killing fast FEG sweeps entirely.
-                    feg_val = self._compute_feg_value(v, frame_count)
-                    _feg_target = self.feg_amount_current * self._FEG_MAX_SWEEP_HZ * feg_val
-                    v.feg_offset_smooth = v.feg_offset_smooth * 0.88 + _feg_target * 0.12
-                    feg_cutoff_offset = v.feg_offset_smooth
+                    if self._IS_ARM:
+                        feg_val = self._compute_feg_value(v, frame_count)
+                        _feg_target = self.feg_amount_current * self._FEG_MAX_SWEEP_HZ * feg_val
+                        v.feg_offset_smooth = v.feg_offset_smooth * 0.88 + _feg_target * 0.12
+                        feg_cutoff_offset = v.feg_offset_smooth
+                        _motion = None
+                    else:
+                        # Desktop: the envelope and the filter LFO are followed every
+                        # _FILTER_STEP samples instead of once per buffer through two lags
+                        _steps = -(-frame_count // self._FILTER_STEP)
+                        _feg_curve = self._feg_curve(v, frame_count, _steps)
+                        _lfo_curve = None
+                        if not is_drum and (self._vcf_lfo_prev != 1.0 or vcf_lfo != 1.0):
+                            _lfo_curve = self._vcf_lfo_prev + (vcf_lfo - self._vcf_lfo_prev) * (
+                                (np.arange(_steps) + 0.5) / _steps)
+                        _motion = (_feg_curve, _lfo_curve)
+                        feg_cutoff_offset = 0.0
                     # Pass as a combined modulator: vcf_lfo handles LFO ratio, FEG adds Hz offset.
                     # _apply_filter receives cutoff_mod as a multiplier; we encode the offset by
                     # adjusting the target cutoff temporarily per-voice via a local variable.
@@ -5048,6 +5164,8 @@ class SynthEngine:
                     # but this midpoint average halves the effective step size before it
                     # ever reaches the filter coefficient calculation.
                     _vcf_lfo_eff = 1.0 if is_drum else (self._vcf_lfo_prev + vcf_lfo) * 0.5
+                    if _motion is not None:
+                        _vcf_lfo_eff = 1.0          # the LFO travels in _motion instead
 
                     # A drum hit that starts inside this buffer feeds the filter silence
                     # until then, so the filter responds the same way on every hit.
@@ -5056,7 +5174,8 @@ class SynthEngine:
 
                     _base_cutoff = self.cutoff_current
                     self.cutoff_current = float(np.clip(_base_cutoff + feg_cutoff_offset, 20.0, 20000.0))
-                    s1 = self._sanitize_signal(self._apply_filter(v, s1, rank=1, cutoff_mod=_vcf_lfo_eff))
+                    s1 = self._sanitize_signal(self._apply_filter(v, s1, rank=1, cutoff_mod=_vcf_lfo_eff,
+                                                                  motion=_motion))
                     self.cutoff_current = _base_cutoff  # restore immediately after filter call
 
                     if self.rank2_enabled:
@@ -5075,7 +5194,8 @@ class SynthEngine:
                             s2 = self._downsample_polyphase_signal(s2, self.OVERSAMPLE_FACTOR, history=v._oversample_history_r2)
 
                         self.cutoff_current = float(np.clip(_base_cutoff + feg_cutoff_offset, 20.0, 20000.0))
-                        s2 = self._sanitize_signal(self._apply_filter(v, s2, rank=2, cutoff_mod=_vcf_lfo_eff))
+                        s2 = self._sanitize_signal(self._apply_filter(v, s2, rank=2, cutoff_mod=_vcf_lfo_eff,
+                                                                      motion=_motion))
                         self.cutoff_current = _base_cutoff
                         v_samples = s1 * (1.0 - self.rank2_mix) + s2 * self.rank2_mix
                     else:
