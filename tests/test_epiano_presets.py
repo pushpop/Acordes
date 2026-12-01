@@ -127,3 +127,16 @@ def test_bark_is_brighter_than_mellow():
         engine.note_on(60, 110)
         results.append(brightness(render(engine, 0.5), 0.01, 0.2))
     assert results[1] > results[0] * 1.2
+
+
+@pytest.mark.parametrize("filename, low, high", [("ep_mk1_mellow.json", 9, 12),
+                                                ("ep_mk1_tremolo.json", 7, 10),
+                                                ("ep_mk1_bark.json", 5, 8)])
+def test_the_chorus_moves_like_a_chorus_pedal(filename, low, high):
+    # Full depth moves the pitch about 19 cents at 0.7 Hz (see SynthEngine._CHORUS_SWEEP_S);
+    # a Rhodes through a classic chorus pedal sits around 8 to 12 cents
+    data = stored(filename)
+    engine = make_engine()
+    cents = (engine._CHORUS_SWEEP_S * RATE / 2 * data["chorus_depth"]
+             * 2 * np.pi * data["chorus_rate"] / RATE) * 1200 / np.log(2)
+    assert low <= cents <= high
