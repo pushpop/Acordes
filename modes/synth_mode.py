@@ -1004,6 +1004,8 @@ class SynthMode(Widget):
         self.midi_handler.set_callbacks(
             note_on=None, note_off=None, pitch_bend=None, control_change=None,
         )
+        # The pedal's release will not reach a hidden mode, so lift it now
+        self.synth_engine.sustain_pedal_change(False)
         if self._poll_timer is not None:
             self._poll_timer.stop()
             self._poll_timer = None
@@ -1138,6 +1140,11 @@ class SynthMode(Widget):
         Special case: CC 75 in focus mode controls the focused parameter instead of sine_mix.
         For other CC values: 0-127 is mapped to parameter ranges with log scaling for frequencies.
         """
+        # CC 64 is the sustain pedal: down from 64 up, as MIDI defines it
+        if controller == 64:
+            self.synth_engine.sustain_pedal_change(value >= 64)
+            return
+
         # Special case: CC 75 in focus mode controls the currently focused parameter
         if controller == 75 and self._focused():
             param_label = self._params_of(self._focus_section)[self._focus_param] if self._focus_section else None

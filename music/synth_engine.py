@@ -233,6 +233,8 @@ class Voice:
         self.tine_state: Optional[tuple] = None
         # What sets this strike apart from other strikes (a TineStrike)
         self.tine_strike: Optional[tuple] = None
+        # True while the key is up and only the sustain pedal keeps the note going
+        self.sustained: bool = False
         # True once the damper's thud has sounded for the current strike
         self.tine_damped: bool = False
         # The tine that was struck (a TineGeometry), kept for as long as it sounds
@@ -427,6 +429,7 @@ class Voice:
         self.midi_note = midi_note
         self.base_frequency = frequency
         self.frequency = frequency
+        self.sustained = False
         self.tine_time = 0.0
         if was_silent:
             self.tine_state = None
@@ -535,6 +538,7 @@ class Voice:
         self.tine_offset = None
         self.tine_knock = None
         self.tine_knock_pos = 0
+        self.sustained = False
         self.onset_samples = 0
         self.feg_time = 0.0
         self.feg_is_releasing = False
@@ -1100,6 +1104,8 @@ class SynthEngine:
         self.filter_drive_target  = 1.0
         self.filter_drive_smoothing = 0.85
         self.voice_type = "poly"  # "mono", "poly", "unison"
+        # Sustain pedal (MIDI CC 64): while down, keys let go in POLY keep sounding
+        self.sustain_pedal = False
         self.mono_voice_index = 0  # For mono mode, which voice to use (always self._mono_primary)
         self._mono_primary = 0    # Alternates between 0 and 1: active MONO voice slot
         self.unison_detune = 8.0   # Cents spread for unison mode (each voice detuned within ±unison_detune)
@@ -3252,6 +3258,9 @@ class SynthEngine:
                                 self.arp_mode = v
                                 self._arp_index = 0; self._arp_direction = 1
             elif e['type'] == 'all_notes_off':
+                self.sustain_pedal = False
+                # A press queued before the silence must not put the pedal back down
+                pending_notes = [p for p in pending_notes if p['type'] != 'sustain_pedal']
                 # Reset voices on the audio thread — safe between DSP buffers.
                 for v in self.voices:
                     v.reset()
@@ -3267,6 +3276,8 @@ class SynthEngine:
                 self._pending_all_notes_off = False  # cancel any pending soft silence
                 self._sample_player.stop_all()
             elif e['type'] == 'soft_all_notes_off':
+                self.sustain_pedal = False
+                pending_notes = [p for p in pending_notes if p['type'] != 'sustain_pedal']
                 # Arm the mute ramp for a click-free 8ms fade-out, then reset all
                 # voices at the bottom. Used during mode switches so notes release
                 # smoothly instead of hard-cutting. No fade-in follows.
@@ -3384,6 +3395,8 @@ class SynthEngine:
                     else:
                         self._release_note(e['note'], e.get('velocity', 0.5))
                     note_events_processed += 1
+                elif e['type'] == 'sustain_pedal':
+                    self._set_sustain_pedal(e['down'])
 
     def _apply_drum_params_inline(self, params: dict):
         """Apply drum synthesis parameters directly on the audio thread (no smoothing queue).
@@ -3894,6 +3907,9 @@ class SynthEngine:
             # Retrigger if already playing
             for v in self.voices:
                 if v.midi_note == note and v.note_active:
+                    if not self._IS_ARM and v.last_envelope_level > 0.001:
+                        self._strike_sounding_voice(v, note, freq, vel, onset_ms_for_note)
+                        return
                     v.trigger(note, freq, vel)
                     v.onset_ms = onset_ms_for_note
                     return
@@ -3955,6 +3971,9 @@ class SynthEngine:
                 if v.is_releasing and v.midi_note not in self.held_notes:
                     return (3, v.envelope_time) if v.last_envelope_level < 0.05 else (2, v.envelope_time)
                 if v.is_releasing:
+                    return (1, quietest)
+                # A note only the pedal holds goes before a key that is still down
+                if v.sustained and v.midi_note not in self.held_notes:
                     return (1, quietest)
                 return (0, quietest)
 
@@ -4155,10 +4174,75 @@ class SynthEngine:
         else:
             for v in self.voices:
                 if v.midi_note == note and v.note_active:
+                    if self._pedal_holds():
+                        v.sustained = True
+                        continue
                     v.release(self.attack, self.decay, self.sustain, 1.0, velocity)
                     v.feg_release_level = self._feg_level_snapshot(v)
                     v.feg_is_releasing = True
                     v.feg_release_start = v.feg_time
+
+    # What a voice keeps when its own note is struck again while it sounds
+    _RESTRIKE_KEEPS = (
+        "filter_state_ladder1", "filter_state_ladder2",
+        "filter_state_svf1_lp", "filter_state_svf1_bp",
+        "filter_state_svf2_lp", "filter_state_svf2_bp",
+        "dc_blocker_x", "dc_blocker_y",
+        "_arm_lpf_zi_r1", "_arm_lpf_zi_r2", "_arm_hpf_zi_r1", "_arm_hpf_zi_r2",
+        "_arm_dcblock_zi", "_arm_lpf_hist_r1", "_arm_lpf_hist_r2",
+        "_arm_hpf_hist_r1", "_arm_hpf_hist_r2", "_noise_lp_zi",
+        "cap_env", "cap_ws_state", "osc_peak_pos", "osc_peak_neg", "out_peak",
+    )
+
+    def _strike_sounding_voice(self, v, note: int, freq: float, vel: float,
+                               onset_ms: float) -> None:
+        """Strike a POLY note again on the voice that is still sounding it.
+
+        The pitch is the same, so the filter and DC memory stay valid and are
+        kept; the new attack starts from the level the note had reached and the
+        fade-in is skipped. Resetting either would step the waveform.
+        """
+        kept = {}
+        for name in self._RESTRIKE_KEEPS:
+            value = getattr(v, name)
+            kept[name] = value.copy() if hasattr(value, "copy") else value
+        level = v.last_envelope_level
+        v.trigger(note, freq, vel)
+        for name, value in kept.items():
+            setattr(v, name, value)
+        _VEL_C, _VEL_F = 1.3, 0.15
+        _v_scaled = _VEL_F + (1.0 - _VEL_F) * (v.velocity ** _VEL_C)
+        _v_int = max(0.001, 1.0 - self.vel_depth_current * (1.0 - _v_scaled))
+        _atk = max(0.001, self.attack_current)
+        v.envelope_time = min(float(_atk * level / _v_int), _atk * 0.9999)
+        v.steal_start_level = 0.0
+        v.onset_ms = onset_ms
+        v.onset_samples = int(self.sample_rate * onset_ms / 1000.0) + 1
+
+    def _pedal_holds(self) -> bool:
+        """True when the sustain pedal keeps let-go keys sounding.
+
+        It acts on POLY only: MONO and UNISON go back to the previous key, and
+        the arpeggiator plays its own note lengths. The ARM build has no pedal.
+        """
+        return (self.sustain_pedal and self.voice_type == "poly"
+                and not self.arp_enabled and not self._IS_ARM)
+
+    def _set_sustain_pedal(self, down: bool) -> None:
+        """Press or lift the pedal; lifting it releases the notes it was holding."""
+        if self._IS_ARM:
+            return
+        self.sustain_pedal = bool(down)
+        if self.sustain_pedal:
+            return
+        for v in self.voices:
+            if v.sustained and v.note_active and v.midi_note not in self.held_notes:
+                # The pedal, not a key, lets go: no key speed is known
+                v.release(self.attack, self.decay, self.sustain, 1.0, 0.0)
+                v.feg_release_level = self._feg_level_snapshot(v)
+                v.feg_is_releasing = True
+                v.feg_release_start = v.feg_time
+            v.sustained = False
 
     def _audio_callback(self, outdata, frame_count, time, status):
         stored = {}   # settings the tine waveform replaces while this buffer is made
@@ -5494,6 +5578,10 @@ class SynthEngine:
             self._held_notes_ordered.remove(note)
         self._held_notes_vel.pop(note, None)
         self.midi_event_queue.put({'type': 'note_off', 'note': note, 'velocity': velocity / 127.0})
+
+    def sustain_pedal_change(self, down: bool):
+        """Press (True) or lift (False) the sustain pedal. Called from the UI thread."""
+        self.midi_event_queue.put({'type': 'sustain_pedal', 'down': bool(down)})
 
     def all_notes_off(self):
         """Silence all voices. Called from the UI thread (mode switch, panic).
