@@ -256,3 +256,42 @@ def test_a_midi_disconnect_lifts_the_pedal():
     AcordesApp._on_midi_disconnect(screen)
     screen.synth_engine.sustain_pedal_change.assert_called_once_with(False)
     screen.synth_engine.soft_all_notes_off.assert_called_once()
+
+
+# ── Recording stopped by the bar limit ───────────────────────────
+
+def test_the_first_pass_after_the_bar_limit_plays_the_first_note():
+    # A bar of 1 s at 240 BPM, with buffers that do not divide it: the recording
+    # ends part-way through a buffer, and the rest of that buffer is the loop's start
+    looper = MidiLooper(RATE)
+    looper.cmd_set_bars(1)
+    looper.cmd_record()
+    played, at = [], 0
+    looper.record_event(0, on(60))
+    for _ in range(80):
+        if at == 2048:
+            looper.record_event(0, off(60))
+        for offset, e in looper.process_buffer(1024, 240.0):
+            played.append((at + offset, e['type'], e['note']))
+        at += 1024
+    bar = 48000
+    assert looper.state == looper.STATE_PLAYING
+    assert played[:2] == [(bar, 'note_on', 60), (bar + 2048, 'note_off', 60)]
+
+
+def test_the_engine_plays_the_first_note_right_after_the_bar_limit():
+    # 110 BPM: a bar is 104727 samples, which 480-sample buffers do not divide
+    engine = make_engine(waveform="sawtooth", release=0.05, arp_bpm=110.0)
+    engine.midi_event_queue.put({'type': 'looper_set_bars', 'bars': 1})
+    engine.midi_event_queue.put({'type': 'looper_record'})
+    seconds(engine, 0.05)
+    engine.note_on(60, 100)
+    seconds(engine, 0.3)
+    engine.note_off(60)
+    while engine._looper.state != engine._looper.STATE_PLAYING:
+        run_buffers(engine, 1)
+    heard = set()
+    for _ in range(10):
+        run_buffers(engine, 1)
+        heard.update(v.midi_note for v in engine.voices if v.note_active and v.source == "loop")
+    assert 60 in heard

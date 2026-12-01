@@ -290,8 +290,14 @@ class MidiLooper:
             self.playback_pos += frame_count
             if self.playback_pos >= self.max_loop_samples():
                 self.cmd_stop()
-            else:
-                self._update_position()
+                # The bar limit falls part-way through this buffer, and the rest of
+                # the buffer is already the start of the loop's first pass: play
+                # what lies there, or the first note would wait a whole pass
+                started = min(self.playback_pos, frame_count)
+                due = bisect.bisect_left(self._sounding(), started, key=lambda stored: stored[0])
+                return [(frame_count - started + pos, event)
+                        for pos, _, event in self._sounding()[:due]]
+            self._update_position()
             return []
 
         if self.state not in (self.STATE_PLAYING, self.STATE_OVERDUBBING):
