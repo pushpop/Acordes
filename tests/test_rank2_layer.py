@@ -49,7 +49,7 @@ def test_the_layer_is_sent_when_the_screen_opens_on_a_mk1_preset():
     on_screen(check, preset="ep_mk1_bark.json")
 
 
-@pytest.mark.parametrize("filename", ["warm_pad.json", "ep_tine_bell.json"])
+@pytest.mark.parametrize("filename", ["deep_bass.json", "ep_tine_bell.json"])
 def test_a_preset_without_a_layer_turns_it_off(filename):
     async def check(mode, pilot, engine):
         await load(mode, pilot, filename)

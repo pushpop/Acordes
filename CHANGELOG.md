@@ -58,6 +58,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 **Filter** - on the desktop the filter now follows its envelope and LFO every 64 samples instead of once per buffer through two lags, so fast filter envelopes snap as set: a 3 ms attack now reaches its peak, where before it got less than half way. A still filter costs the same as before, and a moving one is rebuilt only as often as it moves. The varicap shading now darkens hard-hit notes a little at the attack and lets them recover, instead of cutting every cutoff by a fixed 12%, so presets sound slightly brighter.
 
+**Built-in presets** - five built-in presets now sound like their names: Vintage Synth is a detuned saw and square in a wide stereo chorus, Church Organ stacks an octave (8' and 4') with no touch response and a short room, Glass Bells adds a bell's inharmonic partial and a shimmer, Soft Strings and Warm Pad are detuned saws in an ensemble chorus, the pad's filter drifting slowly; Plucky Square gains a filter snap. A new built-in, Poly Brass, is two detuned saws with a brassy filter bloom. Their levels sit closer to the rest of the presets, so the old, louder ones come out a little quieter.
+
 **Compendium icons and accented names** - on computers whose default text encoding is not UTF-8, the category icons and names such as Maurice André showed as odd letters. The data files are now always read as UTF-8.
 
 **Tambor help bar** (desktop only) - the second line of keys wrapped onto a third line in a 120-column terminal. The two fill keys now share one entry, `F/G: Fill/Play`.

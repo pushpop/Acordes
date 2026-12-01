@@ -21,6 +21,7 @@ _BUILTIN_FILENAMES = {
     "glass_bells.json",
     "hollow_reed.json",
     "plucky_square.json",
+    "poly_brass.json",
     "soft_strings.json",
     "vintage_synth.json",
     "warm_pad.json",
