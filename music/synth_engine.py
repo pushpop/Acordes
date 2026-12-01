@@ -131,6 +131,20 @@ _TINE_KNOCK_MIDI: np.ndarray = np.array([36, 60, 84, 108], dtype=np.float32)
 _TINE_KNOCK_SCALE: np.ndarray = np.array([0.45, 0.65, 1.0, 1.1], dtype=np.float32)
 
 
+# Felt dampers stop a tine when its key is let go: the time constant of the fall
+# along the keyboard, with the Release control at its usual setting
+_TINE_DAMPER_MIDI: np.ndarray = np.array([28, 48, 72, 96], dtype=np.float32)
+_TINE_DAMPER_SECONDS: np.ndarray = np.array([0.085, 0.060, 0.035, 0.018], dtype=np.float32)
+_TINE_DAMPER_RELEASE: float = 0.12
+_TINE_DAMPER_BRIGHTNESS: float = 0.4   # the brightness falls in this share of that time
+# The felt landing on the tine: a soft low thud
+_TINE_THUD_SECONDS: float = 0.06
+_TINE_THUD_HZ: float = 115.0
+_TINE_THUD_LEVEL: float = 0.05         # at full Knock on a low note
+_TINE_THUD_MIDI: np.ndarray = np.array([36, 60, 84, 96], dtype=np.float32)
+_TINE_THUD_SCALE: np.ndarray = np.array([1.0, 0.75, 0.4, 0.3], dtype=np.float32)
+
+
 class Voice:
     """Individual synthesizer voice with its own oscillator and envelope."""
 
@@ -218,6 +232,8 @@ class Voice:
         self.tine_state: Optional[tuple] = None
         # What sets this strike apart from other strikes (a TineStrike)
         self.tine_strike: Optional[tuple] = None
+        # True once the damper's thud has sounded for the current strike
+        self.tine_damped: bool = False
         # The tine that was struck (a TineGeometry), kept for as long as it sounds
         self.tine_shape: Optional[tuple] = None
         # Where the pickup voicing stood at the end of the last buffer
@@ -415,6 +431,7 @@ class Voice:
             self.tine_state = None
             self.tine_strike = None
             self.tine_shape = None
+            self.tine_damped = False
             self.tine_offset = None
             self.tine_knock = None
         # Use velocity_target for smoothing; velocity_current will ramp toward it.
@@ -513,6 +530,7 @@ class Voice:
         self.tine_state = None
         self.tine_strike = None
         self.tine_shape = None
+        self.tine_damped = False
         self.tine_offset = None
         self.tine_knock = None
         self.tine_knock_pos = 0
@@ -2113,6 +2131,8 @@ class SynthEngine:
             # that was here previously made releases sound 4x shorter than the UI indicated.
             rel_mod = 1.0 / (0.5 + voice.release_velocity)
             time_const = max(0.005, release * rel_mod)
+            if self.waveform == "tine" and voice.drum_env is None and not self._IS_ARM:
+                time_const = self._tine_damper_seconds(voice, release)
             # On a MONO voice steal the outgoing voice gets a short cap so two pure-sine
             # voices don't beat together long enough to produce an audible AM artifact.
             if voice.release_time_cap > 0.0:
@@ -2328,6 +2348,8 @@ class SynthEngine:
         note and the thickness set the tine's length, and with it where those
         overtones sit, how strong they are, how far it swings and how long it
         rings. Low notes ring longer than high ones.
+        Once the key is let go the damper dulls the tone ahead of the volume and
+        lands with a soft thud.
         Every strike differs a little, and a held note moves slowly and gently.
         brightness_fade (0-1) sets how quickly the swing settles.
         Only harmonics below Nyquist are built, so high notes add no false tones.
@@ -2369,9 +2391,18 @@ class SynthEngine:
 
         if voice.tine_time == 0.0:
             self._strike_tine_knock(voice, note, velocity)
+            voice.tine_damped = False
         start = voice.tine_state or state_at(voice.tine_time)
         voice.tine_time += frame_count / self.sample_rate
         end = state_at(voice.tine_time)
+        if voice.is_releasing and not self._IS_ARM:
+            if not voice.tine_damped:
+                voice.tine_damped = True
+                self._damp_tine(voice, note, end[0])
+            since = voice.envelope_time + frame_count / self.sample_rate
+            dulled = math.exp(-since / (_TINE_DAMPER_BRIGHTNESS * self._tine_damper_seconds(
+                voice, self.release_current)))
+            end = (end[0],) + tuple(value * dulled for value in end[1:])
         voice.tine_state = end
         # Ramp across the buffer, so a new strike on a ringing note cannot step
         steps = np.arange(frame_count, dtype=np.float32)
@@ -2421,6 +2452,50 @@ class SynthEngine:
             if voice.tine_knock_pos >= len(voice.tine_knock):
                 voice.tine_knock = None
         return signal
+
+    def _tine_damper_seconds(self, voice, release: float) -> float:
+        """How quickly this voice's damper stops it, as an exponential time constant.
+
+        High tines stop sooner than low ones. The Release control makes the
+        dampers firmer or looser, and a key lifted quickly stops the note sooner.
+        """
+        note = voice.midi_note if voice.midi_note is not None else 60
+        seconds = float(np.interp(note, _TINE_DAMPER_MIDI, _TINE_DAMPER_SECONDS))
+        seconds *= release / _TINE_DAMPER_RELEASE
+        # A release velocity of zero means the keyboard does not report one
+        if voice.release_velocity > 0.0:
+            seconds /= 0.5 + voice.release_velocity
+        return max(0.005, seconds)
+
+    def _damp_tine(self, voice, note: int, ringing: float) -> None:
+        """Add the thud of the damper landing, softer on a note that has faded."""
+        if self.tine_knock <= 0.0:
+            return
+        rate = self.sample_rate
+        t = np.arange(int(_TINE_THUD_SECONDS * rate), dtype=np.float32) / rate
+        hz = _TINE_THUD_HZ * self._tine_rng.uniform(0.85, 1.15)
+        sound = (np.sin(2.0 * np.pi * hz * t) * np.exp(-t / 0.012)).astype(np.float32)
+        if self._scipy_lfilter is not None:
+            noise = self._tine_rng.standard_normal(len(t))
+            pole = math.exp(-2.0 * math.pi * 450.0 / rate)
+            for _ in range(2):
+                noise = self._scipy_lfilter([1.0 - pole], [1.0, -pole], noise)
+            noise *= 0.6 / (np.abs(noise).max() + 1e-9)
+            sound += noise.astype(np.float32) * np.exp(-t / 0.008)
+        sound *= 1.0 - np.exp(-t / 0.003)          # starts from silence
+        sound *= np.linspace(1.0, 0.0, len(t), dtype=np.float32) ** 0.25   # and ends there
+        loudest = (self.tine_knock * _TINE_THUD_LEVEL * math.sqrt(min(1.0, max(0.0, ringing)))
+                   * float(np.interp(note, _TINE_THUD_MIDI, _TINE_THUD_SCALE))
+                   * self._tine_rng.uniform(0.75, 1.25))
+        sound *= loudest / (np.abs(sound).max() + 1e-9)
+        if voice.tine_knock is not None:
+            rest = voice.tine_knock[voice.tine_knock_pos:]
+            if len(rest) > len(sound):
+                sound = np.concatenate(
+                    [sound, np.zeros(len(rest) - len(sound), dtype=np.float32)])
+            sound[:len(rest)] += rest
+        voice.tine_knock = sound.astype(np.float32)
+        voice.tine_knock_pos = 0
 
     def _vary_tine_strike(self) -> TineStrike:
         """Draw what sets the next strike apart."""
@@ -3936,6 +4011,7 @@ class SynthEngine:
                         ghost_slot.tine_offset = best_v.tine_offset
                         ghost_slot.tine_strike = best_v.tine_strike
                         ghost_slot.tine_shape = best_v.tine_shape
+                        ghost_slot.tine_damped = best_v.tine_damped
                         ghost_slot.tine_knock = best_v.tine_knock
                         ghost_slot.tine_knock_pos = best_v.tine_knock_pos
                         ghost_slot.drum_env = best_v.drum_env
