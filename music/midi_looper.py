@@ -3,6 +3,7 @@
 
 import bisect
 import math
+from collections import deque
 
 
 def _order(stored: tuple) -> tuple:
@@ -44,6 +45,14 @@ class MidiLooper:
         # note -> how many times. Their releases are recorded; any still held when
         # the pass stops are released at that point of the loop.
         self._held: dict = {}
+
+        # Quantize: play each note from the nearest step of the loop's grid,
+        # keeping its length. The recorded events are never changed, so turning
+        # it off brings back the timing as played.
+        self.quantize: bool = False
+        self.quantize_steps_per_beat: int = 4      # sixteenth notes
+        # The events as quantize plays them; None until needed again
+        self._quantized: list = None
 
         # Loop length in samples (0 until first recording completes)
         self.loop_length_samples: int = 0
@@ -149,6 +158,11 @@ class MidiLooper:
         self.current_beat        = 0
         self.state               = self.STATE_STOPPED
 
+    def cmd_toggle_quantize(self):
+        """Turn quantize on or off; it stays as set when the loop is cleared."""
+        self.quantize = not self.quantize
+        self._quantized = None
+
     def cmd_set_bars(self, bars: int):
         """Update the pre-set bar count cap (1, 2, 4, or 8)."""
         self.loop_bars = max(1, int(bars))
@@ -207,10 +221,52 @@ class MidiLooper:
         """Put an event into the loop in playing order."""
         rank = 0 if event.get('type') == 'note_off' else 1
         bisect.insort(self._events, (pos, rank, dict(event)), key=_order)
+        self._quantized = None
 
     def events(self) -> list:
         """The recorded events in playing order, as (position, event) pairs."""
         return [(pos, event) for pos, _, event in self._events]
+
+    def playing_events(self) -> list:
+        """The events as playback plays them (quantized when on), as (position, event)."""
+        return [(pos, event) for pos, _, event in self._sounding()]
+
+    def _sounding(self) -> list:
+        """The stored events playback reads: as recorded, or moved onto the grid."""
+        if not self.quantize or self.loop_length_samples <= 0:
+            return self._events
+        if self._quantized is None:
+            self._quantized = self._on_grid()
+        return self._quantized
+
+    def _on_grid(self) -> list:
+        """Move each note to start on the nearest step of the grid, keeping its length.
+
+        A note-off moves with the note-on it ends. One that comes before its
+        note-on in the loop (a note held across the loop's end) is matched on a
+        second pass, with the notes started late in the loop.
+        """
+        loop = self.loop_length_samples
+        steps = max(1, self.total_bars * self.beats_per_bar * self.quantize_steps_per_beat)
+        step = loop / steps
+        shifts = {}                                 # event index -> samples to move it
+        started = {}                                # note -> moves of notes not yet ended
+        for second_pass in (False, True):
+            for i, (pos, _, event) in enumerate(self._events):
+                note, kind = event.get('note'), event.get('type')
+                if kind == 'note_on':
+                    if not second_pass:
+                        shifts[i] = int(round(round(pos / step) * step)) - pos
+                        started.setdefault(note, deque()).append(shifts[i])
+                elif kind == 'note_off' and i not in shifts:
+                    if started.get(note):
+                        shifts[i] = started[note].popleft()
+                    elif second_pass:
+                        shifts[i] = 0                # no note-on to follow
+        moved = [((pos + shifts.get(i, 0)) % loop, rank, event)
+                 for i, (pos, rank, event) in enumerate(self._events)]
+        moved.sort(key=_order)
+        return moved
 
     # ── Per-buffer processing (called from _audio_callback) ───────────────────
 
@@ -250,7 +306,7 @@ class MidiLooper:
         loop = self.loop_length_samples
 
         # The events are sorted, so only those inside this buffer are looked at
-        events = self._events
+        events = self._sounding()
         first = bisect.bisect_left(events, pos, key=lambda stored: stored[0])
         last = bisect.bisect_left(events, end, key=lambda stored: stored[0], lo=first)
         for ev_pos, _, ev in events[first:last]:

@@ -133,7 +133,8 @@ class SynthEngineProxy:
         #   bytes   12-8203: 2048 x f32 waveform samples
         #   bytes 8204-8207: looper state (4 x uint8: state, bar, total_bars, beat)
         #   byte  8208:      looper note ring write_ptr (uint8, wraps at 256)
-        #   bytes 8209-8211: padding
+        #   byte  8209:      looper quantize on (1) or off (0)
+        #   bytes 8210-8211: padding
         #   bytes 8212-8275: 16 looper note slots x 4 bytes (note:B velocity:B type:B pad:x)
         #                    type 0=note_on, 1=note_off
         #   bytes 8276-8283: drum clock position (u32 steps fired, u32 current step)
@@ -350,6 +351,10 @@ class SynthEngineProxy:
         """Set the maximum loop length in bars (1, 2, 4, or 8)."""
         self._cmd_queue.put({'type': 'looper_set_bars', 'bars': bars})
 
+    def looper_toggle_quantize(self):
+        """Turn the looper's quantize on or off."""
+        self._cmd_queue.put({'type': 'looper_toggle_quantize'})
+
     def get_looper_state(self) -> dict:
         """Read looper state from shared memory written by the audio subprocess.
 
@@ -358,18 +363,22 @@ class SynthEngineProxy:
           bar        -- int: current bar (0-based)
           total_bars -- int: loop length in bars (0 until first recording)
           beat       -- int: current beat within bar (0-based)
+          quantize   -- bool: playback moved onto the 1/16 grid
         """
         _STATE_NAMES = {0: 'stopped', 1: 'recording', 2: 'playing', 3: 'overdubbing', 4: 'armed'}
         try:
             s, bar, total, beat = struct.unpack_from('BBBB', self._level_shm.buf, 8204)
+            quantize = struct.unpack_from('B', self._level_shm.buf, 8209)[0] == 1
             return {
                 'state':      _STATE_NAMES.get(s, 'stopped'),
                 'bar':        bar,
                 'total_bars': total,
                 'beat':       beat,
+                'quantize':   quantize,
             }
         except Exception:
-            return {'state': 'stopped', 'bar': 0, 'total_bars': 0, 'beat': 0}
+            return {'state': 'stopped', 'bar': 0, 'total_bars': 0, 'beat': 0,
+                    'quantize': False}
 
     def get_looper_note_events(self) -> list:
         """Return new looper note events written by the audio subprocess since last call.

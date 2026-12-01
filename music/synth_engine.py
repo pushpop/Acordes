@@ -3357,6 +3357,8 @@ class SynthEngine:
                 self._release_looper_notes()
             elif e['type'] == 'looper_set_bars':
                 self._looper.cmd_set_bars(e['bars'])
+            elif e['type'] == 'looper_toggle_quantize':
+                self._looper.cmd_toggle_quantize()
             else:
                 # note_on / note_off — collect and process below with the cap.
                 pending_notes.append(e)
@@ -4302,6 +4304,7 @@ class SynthEngine:
           8205: current_bar (uint8, 0-based)
           8206: total_bars  (uint8)
           8207: current_beat (uint8)
+          8209: quantize on (uint8, 1) or off (0)
         """
         _ls = self._looper
         _lstate = {
@@ -4314,6 +4317,7 @@ class SynthEngine:
                          min(_ls.current_bar, 255),
                          min(_ls.total_bars,  255),
                          min(_ls.current_beat, 255))
+        struct.pack_into('B', self._level_shm.buf, 8209, 1 if _ls.quantize else 0)
 
     def _release_looper_notes(self) -> None:
         """Let go of the notes the loop started and has not yet ended (desktop).

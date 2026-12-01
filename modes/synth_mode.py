@@ -108,6 +108,7 @@ class SynthMode(Widget):
         Binding("ctrl+p", "looper_stop",       "Stop",        show=False, priority=True),
         Binding("ctrl+b", "looper_dub",        "Dub",         show=False, priority=True),
         Binding("ctrl+x", "looper_clear",      "Clear loop",  show=False, priority=True),
+        Binding("ctrl+g", "looper_quantize",   "Quantize",    show=False, priority=True),
         # Tab cycles visual modes forward; Shift+Tab cycles backward.
         # priority=True overrides Textual's default Tab focus-traversal so the
         # key reaches this action inside SynthMode.
@@ -3050,7 +3051,8 @@ class SynthMode(Widget):
     # ── MIDI Looper ──────────────────────────────────────────────────────────
 
     def _fmt_looper_bar(self, state: str = 'stopped', bar: int = 0,
-                        total: int = 0, beat: int = 0, width: int = 120) -> str:
+                        total: int = 0, beat: int = 0, width: int = 120,
+                        quantize: bool = False) -> str:
         """Render the 3-line looper panel using Rich markup for color.
 
         Line 1: State label + wide timeline + position readout.
@@ -3214,6 +3216,8 @@ class SynthMode(Widget):
             _col("✕ CLR",      "^x · clear",      False,              'white'),
             _col(f"{self._looper_bars}B", "1/2/4/8", False,           'cyan'),
         ]
+        if not self._IS_ARM:
+            cols.append(_col("Q 1/16", "^g · quant", quantize, 'cyan'))
 
         total_col_w = sum(c[2] for c in cols)
         outer_pad   = max(0, (width - total_col_w) // 2)
@@ -3236,7 +3240,7 @@ class SynthMode(Widget):
             ls = self.synth_engine.get_looper_state()
             bar_widget.update(self._fmt_looper_bar(
                 ls['state'], ls['bar'], ls['total_bars'], ls['beat'],
-                width=self.size.width,
+                width=self.size.width, quantize=ls.get('quantize', False),
             ))
         except Exception:
             pass
@@ -3308,6 +3312,15 @@ class SynthMode(Widget):
             self.synth_engine.looper_record()
         elif state == 'overdubbing':
             self.synth_engine.looper_stop()
+
+    def action_looper_quantize(self):
+        """Turn quantize on or off (ctrl+g): the loop plays on the nearest 1/16.
+
+        What was played is kept, so turning it off brings back its timing.
+        """
+        if not self._looper_visible or self._IS_ARM:
+            return
+        self.synth_engine.looper_toggle_quantize()
 
     def action_looper_clear(self):
         """Erase the loop (ctrl+x).
