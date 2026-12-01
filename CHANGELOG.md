@@ -44,6 +44,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 **Sustain pedal** - on the desktop, a sustain pedal (MIDI CC 64) in Synth mode keeps notes sounding after their keys are let go, in POLY, until the pedal is lifted; with `TINE` the dampers then fall with their thud. Striking a held note again strikes the same tine. When voices run out, notes held only by the pedal are taken before keys still held down. MONO, UNISON and the arpeggiator ignore the pedal; switching modes or silencing all notes lifts it.
 
+**Fixed** - Synth mode now plays a preset's second oscillator. The EP Mk1 presets had lost their sawtooth layer in the app; presets that do not use one turn it off, saving keeps it, and the init patch, randomize and `TINE` play without it. The ARM build is unchanged.
+
 **Compendium icons and accented names** - on computers whose default text encoding is not UTF-8, the category icons and names such as Maurice André showed as odd letters. The data files are now always read as UTF-8.
 
 **Tambor help bar** (desktop only) - the second line of keys wrapped onto a third line in a 120-column terminal. The two fill keys now share one entry, `F/G: Fill/Play`.

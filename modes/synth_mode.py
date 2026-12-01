@@ -465,6 +465,7 @@ class SynthMode(Widget):
         self.tine_thickness = params.get("tine_thickness", 0.5)
         self._focus_name: Optional[str] = None   # the row the cursor was last put on
         self.sine_mix   = params.get("sine_mix", 0.0)
+        self._take_rank2(params)
         self.octave     = params["octave"]
         self.amp_level  = params["amp_level"]
         self.cutoff       = params["cutoff"]
@@ -2310,7 +2311,18 @@ class SynthMode(Widget):
 
     # ── Parameter helpers ────────────────────────────────────────
 
+    # The second oscillator a preset may layer under the first. It has no
+    # controls on screen, so a preset that does not mention it turns it off
+    # instead of keeping a layer left by the one before.
+    _RANK2_OFF = {"rank2_enabled": False, "rank2_waveform": "sawtooth",
+                  "rank2_detune": 5.0, "rank2_mix": 0.5}
+
+    def _take_rank2(self, params: dict) -> None:
+        for name, default in self._RANK2_OFF.items():
+            setattr(self, name, params.get(name, default))
+
     def _apply_params(self, params: dict, engine_push: bool = True):
+        self._take_rank2(params)
         self.waveform   = params.get("waveform",  self.waveform)
         self.octave     = params.get("octave",    self.octave)
         self.noise_level   = params.get("noise_level",   self.noise_level)
@@ -2385,6 +2397,8 @@ class SynthMode(Widget):
             tine_voicing=self.tine_voicing,
             tine_thickness=self.tine_thickness,
             sine_mix=self.sine_mix,
+            # The ARM build keeps playing without the layer, as it always has
+            **({} if self._IS_ARM else {name: getattr(self, name) for name in self._RANK2_OFF}),
             amp_level=self.amp_level,
             master_volume=self.master_volume,
             cutoff=self.cutoff,
@@ -2434,6 +2448,7 @@ class SynthMode(Widget):
     def _current_params(self) -> dict:
         return {
             "waveform":        self.waveform,
+            **{name: getattr(self, name) for name in self._RANK2_OFF},
             "octave":          self.octave,
             "noise_level":     self.noise_level,
             "partial_decay":   self.partial_decay,
@@ -2558,6 +2573,7 @@ class SynthMode(Widget):
         "tine_bark":      0.5,
         "tine_knock":     0.5,
         "tine_thickness": 0.5,
+        "rank2_enabled":  False,
         "octave":         0,
         "filter_drive":   1.0,
         "filter_routing": "lp_hp",
@@ -3336,6 +3352,7 @@ class SynthMode(Widget):
         )[0], 2)
         self.release = round(10 ** random.uniform(math.log10(0.008), math.log10(3.0)), 4)
 
+        self._take_rank2({})    # a rolled patch has no hidden layer
         # Randomize Filter EG amount only; timing params stay at defaults for musicality
         self.feg_amount = round(random.uniform(0.5, 1.0), 2)
         self.synth_engine.update_parameters(feg_amount=self.feg_amount)

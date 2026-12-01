@@ -3456,7 +3456,7 @@ class SynthEngine:
         if self.waveform != "tine" or self._IS_ARM:
             return {}
         held = {name: TINE_FIXED[name]
-                for name in ("filter_routing", "lfo_target", "voice_type")}
+                for name in ("filter_routing", "lfo_target", "voice_type", "rank2_enabled")}
         for name in ("attack", "decay", "sustain"):
             for attribute in (name, name + "_target", name + "_current"):
                 held[attribute] = TINE_FIXED[name]

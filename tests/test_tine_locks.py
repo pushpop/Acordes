@@ -54,7 +54,7 @@ def test_the_fixed_values_are_the_table_agreed_for_the_instrument():
     assert TINE_FIXED == dict(
         attack=0.008, decay=0.01, sustain=1.0, feg_amount=0.0, resonance=0.05,
         hpf_resonance=0.0, filter_routing="lp_hp", key_tracking=0.5, lfo_target="vca",
-        voice_type="poly")
+        voice_type="poly", rank2_enabled=False)
     assert TINE_HPF_MAX == 300.0
 
 
