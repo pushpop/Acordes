@@ -233,6 +233,8 @@ class Voice:
         self.tine_state: Optional[tuple] = None
         # What sets this strike apart from other strikes (a TineStrike)
         self.tine_strike: Optional[tuple] = None
+        # Who started the note: "keys" (played by hand) or "loop" (the looper)
+        self.source: str = "keys"
         # True while the key is up and only the sustain pedal keeps the note going
         self.sustained: bool = False
         # True once the damper's thud has sounded for the current strike
@@ -539,6 +541,7 @@ class Voice:
         self.tine_knock = None
         self.tine_knock_pos = 0
         self.sustained = False
+        self.source = "keys"
         self.onset_samples = 0
         self.feg_time = 0.0
         self.feg_is_releasing = False
@@ -3609,7 +3612,7 @@ class SynthEngine:
         """Return (steps fired so far, current step) of the drum clock."""
         return self._drum_clock.ticks, max(0, self._drum_clock.step)
 
-    def _trigger_note(self, note: int, vel: float):
+    def _trigger_note(self, note: int, vel: float, source: str = "keys"):
         # MONO and UNISON use gate behavior: velocity is ignored, amplitude is always full.
         # The envelope acts as a pure on/off gate rather than a velocity-sensitive amplifier.
         if self.voice_type in ("mono", "unison"):
@@ -3923,9 +3926,10 @@ class SynthEngine:
                     v.onset_ms = onset_ms_for_note
 
         else:  # "poly" mode (default)
-            # Retrigger if already playing
+            # Retrigger if already playing. The keys and the loop each keep their own
+            # voice for a pitch, so neither restarts the other's note.
             for v in self.voices:
-                if v.midi_note == note and v.note_active:
+                if v.midi_note == note and v.note_active and (self._IS_ARM or v.source == source):
                     if not self._IS_ARM and v.last_envelope_level > 0.001:
                         self._strike_sounding_voice(v, note, freq, vel, onset_ms_for_note)
                         return
@@ -3936,6 +3940,7 @@ class SynthEngine:
             for v in self.voices:
                 if v.is_available():
                     v.trigger(note, freq, vel)
+                    v.source = source
                     v.onset_ms = onset_ms_for_note
                     # Spread initial oscillator phase so simultaneous chord
                     # notes don't stack their sawtooth resets at the same
@@ -4120,6 +4125,7 @@ class SynthEngine:
                 _bv_dcx = best_v.dc_blocker_x
                 _bv_dcy = best_v.dc_blocker_y
             best_v.trigger(note, freq, vel)
+            best_v.source = source
             if not steal_is_safe:
                 best_v.filter_state_ladder1 = _bv_sl1
                 best_v.filter_state_ladder2 = _bv_sl2
@@ -4153,7 +4159,7 @@ class SynthEngine:
             # back-calculated envelope_time is the sole amplitude source.
             best_v.onset_samples = int(self.sample_rate * onset_ms_for_note / 1000.0) + 1
 
-    def _release_note(self, note: int, velocity: float = 0.5):
+    def _release_note(self, note: int, velocity: float = 0.5, source: str = "keys"):
         if self.voice_type == "mono":
             # Last-note priority: if other notes are still held, resume the most recently pressed one.
             # held_notes is already updated (note removed) by the time this is called from the queue.
@@ -4192,7 +4198,10 @@ class SynthEngine:
                         v.feg_release_start = v.feg_time
         else:
             for v in self.voices:
-                if v.midi_note == note and v.note_active:
+                # Only the voice its own source started: the loop letting go of a
+                # pitch must not silence the same key held by hand, nor the reverse
+                if (v.midi_note == note and v.note_active
+                        and (self._IS_ARM or v.source == source)):
                     if self._pedal_holds():
                         v.sustained = True
                         continue
@@ -4315,7 +4324,7 @@ class SynthEngine:
         if self._IS_ARM:
             return
         for note in list(self._looper_sounding):
-            self._release_note(note, 0.0)
+            self._release_note(note, 0.0, source="loop")
         self._looper_sounding.clear()
 
     def _finish_mute_ramp(self) -> None:
@@ -4603,7 +4612,7 @@ class SynthEngine:
             _looper_events = self._looper.process_buffer(frame_count, self.arp_bpm)
             for (_lev_offset, _lev_e) in _looper_events:
                 if _lev_e['type'] == 'note_on':
-                    self._trigger_note(_lev_e['note'], _lev_e['velocity'])
+                    self._trigger_note(_lev_e['note'], _lev_e['velocity'], source="loop")
                     self._looper_sounding[_lev_e['note']] = (
                         self._looper_sounding.get(_lev_e['note'], 0) + 1)
                     # Publish note event to the looper note ring so the visualizer
@@ -4619,7 +4628,7 @@ class SynthEngine:
                         except Exception:
                             pass
                 elif _lev_e['type'] == 'note_off':
-                    self._release_note(_lev_e['note'], _lev_e.get('velocity', 0.5))
+                    self._release_note(_lev_e['note'], _lev_e.get('velocity', 0.5), source="loop")
                     _left = self._looper_sounding.get(_lev_e['note'], 0) - 1
                     if _left > 0:
                         self._looper_sounding[_lev_e['note']] = _left
