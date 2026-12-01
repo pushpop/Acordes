@@ -26,6 +26,10 @@ def make_engine(**overrides) -> SynthEngine:
     eng._startup_silence_samples = 0
     if eng.stream is not None:
         eng.stream.stop_stream()
+    # The voice budget follows the measured CPU load; a busy machine (or tests
+    # running side by side) must not change results, so tests see an idle CPU
+    # unless they set their own load
+    eng._cpu_load_override = 0.0
 
     defaults = dict(
         waveform="sawtooth",

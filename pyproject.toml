@@ -48,5 +48,6 @@ no-build-isolation-package = ["python-rtmidi"]
 [dependency-groups]
 dev = [
     "pytest>=8.4.2",
+    "pytest-xdist>=3.6",
 ]
 

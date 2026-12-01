@@ -145,7 +145,9 @@ def test_engine_places_hits_on_the_beat(bpm):
     step_seconds = 60.0 / (bpm * 4)
     engine.drum_clock_start(sequence([[hat_hit()]], step_seconds=step_seconds))
     audio = run_buffers(engine, 300)  # 3 seconds
-    found = onsets(audio)
+    # Hits peak near 0.4; after one ends, the output filters leave a faint tail
+    # (about -54 dB) that sometimes crossed the default threshold and counted as a hit
+    found = onsets(audio, threshold=0.01)
     assert len(found) >= int(3 / step_seconds) - 1
     expected = step_seconds * SAMPLE_RATE
     for i, position in enumerate(found):

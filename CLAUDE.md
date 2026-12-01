@@ -25,7 +25,13 @@ uv run python main.py
 - `requirements.txt`;Kept for reference; `uv sync` uses `pyproject.toml`
 - `.python-version`;Auto-created by `uv python pin` (do not edit manually)
 
-Tests live in `tests/` (run `uv run python -m pytest tests -q`): `test_voice_regression.py` covers the synth engine (voice stealing, ghost voices, MONO/UNISON legato click ratio) and `tests/arm_ui/` covers the ARM UI. `tests/bench_voice_count.py` is a voice-count benchmark. There is no linting config and no CI pipeline.
+Tests live in `tests/` (run `uv run python -m pytest tests -q -n auto`; the `-n auto` runs them in parallel with pytest-xdist, about 70 s instead of 8 min): `test_voice_regression.py` covers the synth engine (voice stealing, ghost voices, MONO/UNISON legato click ratio) and `tests/arm_ui/` covers the ARM UI. `tests/bench_voice_count.py` is a voice-count benchmark. There is no linting config and no CI pipeline.
+
+Which tests to run:
+- **While working:** the test files for the area being changed, plus `tests/test_engine_proxy.py`.
+- **Before a commit:** the full suite when shared code changed (`music/synth_engine.py`, `music/engine_proxy.py`, `main.py`, `config_manager.py`, the preset manager) or the change reaches across modes. A change kept to one mode's screen, its presets, or one module with its own tests needs only that area's tests.
+- **Always** say which tests ran when reporting or committing.
+- Tests must not depend on machine speed: `make_engine` fixes the measured CPU load at idle, and a test that needs load sets `_cpu_load_override` itself.
 
 ## Architecture
 
