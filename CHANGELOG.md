@@ -48,6 +48,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 **Looper fixes** - a key still held when recording or an overdub stops is now released at that point of the loop instead of sounding for ever, and releasing a key pressed before an overdub no longer cuts the loop's own note. Notes that fall in the same buffer play in time order, so an overdub can no longer cut a note that starts just after. Clearing the loop fades out instead of clicking and no longer forgets the keys held down, and stopping the looper leaves the sustain pedal as your foot has it (a MIDI disconnect lifts it). Playback looks up only the notes due, so long overdubbed loops cost no more than short ones.
 
+**Fixed** - after about ten seconds of silence, the first note after a mode switch or a looper stop came out almost silent, a note after randomize started faded, and a preset loaded in silence was not applied until a note was played, which then cut that note short. The engine now finishes these fades at once when nothing is sounding (desktop).
+
 **Compendium icons and accented names** - on computers whose default text encoding is not UTF-8, the category icons and names such as Maurice André showed as odd letters. The data files are now always read as UTF-8.
 
 **Tambor help bar** (desktop only) - the second line of keys wrapped onto a third line in a 120-column terminal. The two fill keys now share one entry, `F/G: Fill/Play`.

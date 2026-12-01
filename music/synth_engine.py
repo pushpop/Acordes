@@ -4220,6 +4220,66 @@ class SynthEngine:
         v.onset_ms = onset_ms
         v.onset_samples = int(self.sample_rate * onset_ms / 1000.0) + 1
 
+    def _finish_mute_ramp(self) -> None:
+        """Act at the bottom of a fade-out: what follows depends on what armed it."""
+        if self._pending_all_notes_off:
+            # Mode-switch path: silence all voices at the bottom of the
+            # fade, then stop. No fade-in — new mode starts from silence.
+            for v in self.voices:
+                v.reset()
+            for g in self._ghost_voices:
+                g.reset()
+            self._arp_held_notes.clear(); self._arp_sequence.clear()
+            self._arp_note_playing = None; self._arp_sample_counter = 0
+            self._fx_tail_samples = 0
+            self._pending_all_notes_off = False
+        elif self._pending_preset_params is not None:
+            # Preset crossfade path: put active voices into capped release
+            # instead of hard-resetting them.  They continue to decay with
+            # their current envelope state while the new preset takes effect,
+            # creating a natural morph rather than an abrupt cutoff.
+            # release_time_cap limits any tail to at most 200ms so long-release
+            # presets don't overlap the new sound for too long.
+            _MORPH_RELEASE_CAP = 0.2
+            for v in self.voices:
+                if v.note_active or v.is_releasing:
+                    if v.note_active:
+                        v.is_releasing        = True
+                        v.note_active         = False
+                        v.release_start_level = (v.last_envelope_level
+                                                 if v.last_envelope_level > 0.0001
+                                                 else 0.0)
+                        v.envelope_time       = 0.0
+                    v.release_time_cap = _MORPH_RELEASE_CAP
+                    # Put the FEG into release so the filter sweep also
+                    # decays instead of snapping to the new cutoff mid-tail.
+                    if not v.feg_is_releasing:
+                        v.feg_is_releasing  = True
+                        v.feg_release_start = v.feg_time
+                        v.feg_release_level = self._feg_level_snapshot(v)
+                else:
+                    v.reset()  # idle voices get a clean reset
+            for g in self._ghost_voices:
+                g.reset()
+            self._arp_held_notes.clear(); self._arp_sequence.clear()
+            self._arp_note_playing = None; self._arp_sample_counter = 0
+            self._fx_tail_samples = 0
+            # Reset LFO prev-trackers so the first fade-in buffer uses
+            # neutral (1.0) values and doesn't inherit a stale LFO step.
+            self._vca_lfo_prev = 1.0
+            self._vcf_lfo_prev = 1.0
+            # Re-queue params as a param_update so _process_midi_events
+            # applies them at the top of the next buffer, exactly as if
+            # the UI had called update_parameters() directly.
+            self.midi_event_queue.put({
+                'type': 'param_update',
+                'params': self._pending_preset_params,
+            })
+            self._pending_preset_params = None
+            self._mute_ramp_fadein = self._PRESET_RAMP_LEN  # arm cosine fade-in
+        else:
+            self._mute_ramp_fadein = self._mute_ramp_total  # arm matching fade-in
+
     def _pedal_holds(self) -> bool:
         """True when the sustain pedal keeps let-go keys sounding.
 
@@ -4533,6 +4593,13 @@ class SynthEngine:
                 # the callback returns to silence naturally once the tail expires.
                 if (self._fx_tail_samples <= 0 and self._metro_click_buf is None
                         and not self._sample_player.active):
+                    if not self._IS_ARM and self._mute_ramp_remaining > 0:
+                        # Nothing is sounding, so a waiting fade has nothing to fade.
+                        # Finish it now: left waiting, it would fade out and cut the
+                        # next note, and a preset change would not apply until then.
+                        self._mute_ramp_remaining = 0
+                        self._finish_mute_ramp()
+                        self._mute_ramp_fadein = 0
                     outdata.fill(0)
                     return
                 self._fx_tail_samples = max(0, self._fx_tail_samples - frame_count)
@@ -5183,63 +5250,7 @@ class SynthEngine:
                 mixed_r *= ramp
                 self._mute_ramp_remaining = max(0, self._mute_ramp_remaining - frame_count)
                 if self._mute_ramp_remaining == 0:
-                    if self._pending_all_notes_off:
-                        # Mode-switch path: silence all voices at the bottom of the
-                        # fade, then stop. No fade-in — new mode starts from silence.
-                        for v in self.voices:
-                            v.reset()
-                        for g in self._ghost_voices:
-                            g.reset()
-                        self._arp_held_notes.clear(); self._arp_sequence.clear()
-                        self._arp_note_playing = None; self._arp_sample_counter = 0
-                        self._fx_tail_samples = 0
-                        self._pending_all_notes_off = False
-                    elif self._pending_preset_params is not None:
-                        # Preset crossfade path: put active voices into capped release
-                        # instead of hard-resetting them.  They continue to decay with
-                        # their current envelope state while the new preset takes effect,
-                        # creating a natural morph rather than an abrupt cutoff.
-                        # release_time_cap limits any tail to at most 200ms so long-release
-                        # presets don't overlap the new sound for too long.
-                        _MORPH_RELEASE_CAP = 0.2
-                        for v in self.voices:
-                            if v.note_active or v.is_releasing:
-                                if v.note_active:
-                                    v.is_releasing        = True
-                                    v.note_active         = False
-                                    v.release_start_level = (v.last_envelope_level
-                                                             if v.last_envelope_level > 0.0001
-                                                             else 0.0)
-                                    v.envelope_time       = 0.0
-                                v.release_time_cap = _MORPH_RELEASE_CAP
-                                # Put the FEG into release so the filter sweep also
-                                # decays instead of snapping to the new cutoff mid-tail.
-                                if not v.feg_is_releasing:
-                                    v.feg_is_releasing  = True
-                                    v.feg_release_start = v.feg_time
-                                    v.feg_release_level = self._feg_level_snapshot(v)
-                            else:
-                                v.reset()  # idle voices get a clean reset
-                        for g in self._ghost_voices:
-                            g.reset()
-                        self._arp_held_notes.clear(); self._arp_sequence.clear()
-                        self._arp_note_playing = None; self._arp_sample_counter = 0
-                        self._fx_tail_samples = 0
-                        # Reset LFO prev-trackers so the first fade-in buffer uses
-                        # neutral (1.0) values and doesn't inherit a stale LFO step.
-                        self._vca_lfo_prev = 1.0
-                        self._vcf_lfo_prev = 1.0
-                        # Re-queue params as a param_update so _process_midi_events
-                        # applies them at the top of the next buffer, exactly as if
-                        # the UI had called update_parameters() directly.
-                        self.midi_event_queue.put({
-                            'type': 'param_update',
-                            'params': self._pending_preset_params,
-                        })
-                        self._pending_preset_params = None
-                        self._mute_ramp_fadein = self._PRESET_RAMP_LEN  # arm cosine fade-in
-                    else:
-                        self._mute_ramp_fadein = self._mute_ramp_total  # arm matching fade-in
+                    self._finish_mute_ramp()
 
             if self._mute_ramp_fadein > 0:
                 _t = self._mute_ramp_total
