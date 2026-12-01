@@ -23,6 +23,11 @@ TINE_PRESETS = {
     "ep_tine_mellow.json": "EP Tine Mellow",
     "ep_tine_tremolo.json": "EP Tine Tremolo",
     "ep_tine_bark.json": "EP Tine Bark",
+    "ep_tine_stage.json": "EP Tine Stage",
+    "ep_tine_suitcase.json": "EP Tine Suitcase",
+    "ep_tine_ballad.json": "EP Tine Ballad",
+    "ep_tine_funk.json": "EP Tine Funk",
+    "ep_tine_bell.json": "EP Tine Bell",
 }
 
 
