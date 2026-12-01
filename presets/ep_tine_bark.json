@@ -7,6 +7,7 @@
   "tine_bark": 0.9,
   "tine_knock": 0.85,
   "tine_voicing": 0.33,
+  "tine_thickness": 0.35,
   "amp_level": 0.95,
   "cutoff": 6000.0,
   "hpf_cutoff": 20.0,

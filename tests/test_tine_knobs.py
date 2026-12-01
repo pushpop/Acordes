@@ -1,4 +1,4 @@
-# ABOUTME: Tests the Voicing, Bark and Knock knobs that Synth mode shows for the tine waveform.
+# ABOUTME: Tests the Voicing, Bark, Knock and Thickness knobs that Synth mode shows for the tine waveform.
 # ABOUTME: Run with: uv run python -m pytest tests/test_tine_knobs.py -q
 import asyncio
 from unittest.mock import MagicMock
@@ -12,8 +12,9 @@ from tests.test_epiano_presets import render
 from tests.test_tine_waveform import PLAIN, biggest_step
 from tests.test_voice_regression import make_engine
 
-KNOBS = {"Voicing": "tine_voicing", "Bark": "tine_bark", "Knock": "tine_knock"}
-TINE_ROWS = ["Wave", "Voicing", "Bark", "Knock", "Octave", "Drive", "P.Decay"]
+KNOBS = {"Voicing": "tine_voicing", "Bark": "tine_bark", "Knock": "tine_knock",
+         "Thickness": "tine_thickness"}
+TINE_ROWS = ["Wave", "Voicing", "Bark", "Knock", "Thickness", "Octave", "Drive", "P.Decay"]
 USUAL_ROWS = ["Wave", "Noise", "Octave", "Drive", "P.Decay"]
 USUAL_WIDGETS = ("#lbl-oscillator-1", "#noise-display", "#lbl-oscillator-shape",
                  "#waveform-shape-display")
@@ -109,7 +110,7 @@ def cut_off(mode):
 
 # Alone on screen the controls get five lines fewer than the terminal has
 @pytest.mark.parametrize("preset", ["ep_tine_mellow.json", "ep_mk1_mellow.json"])
-@pytest.mark.parametrize("height", [41, 43, 45, 47, 60])
+@pytest.mark.parametrize("height", [43, 45, 47, 49, 60])
 def test_both_rows_of_controls_fit(preset, height):
     async def check(mode, pilot, engine):
         assert cut_off(mode) == []
@@ -121,7 +122,7 @@ def test_a_short_screen_cuts_only_the_bottom_row():
     async def check(mode, pilot, engine):
         assert [name for name, _ in cut_off(mode)] == ["arpeggio-section"]
 
-    on_screen(check, size=(160, 40))
+    on_screen(check, size=(160, 42))
 
 
 def test_a_tall_screen_still_shares_the_lines_equally():
@@ -181,7 +182,8 @@ def test_moving_down_steps_through_the_rows_on_screen():
     on_screen(check)
 
 
-@pytest.mark.parametrize("name, start", [("Voicing", 0.33), ("Bark", 0.5), ("Knock", 0.5)])
+@pytest.mark.parametrize("name, start", [("Voicing", 0.33), ("Bark", 0.5), ("Knock", 0.5),
+                                         ("Thickness", 0.5)])
 def test_r_puts_a_knob_back_to_its_starting_value(name, start):
     async def check(mode, pilot, engine):
         setattr(mode, KNOBS[name], 0.9)

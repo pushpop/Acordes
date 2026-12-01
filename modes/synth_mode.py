@@ -332,11 +332,13 @@ class SynthMode(Widget):
 
     # With the "tine" waveform the oscillator section swaps Noise (and the shape
     # picture) for the tine's own knobs: row name → parameter
-    _TINE_KNOBS = {"Voicing": "tine_voicing", "Bark": "tine_bark", "Knock": "tine_knock"}
-    _TINE_OSCILLATOR_PARAMS = ["Wave", "Voicing", "Bark", "Knock", "Octave", "Drive", "P.Decay"]
+    _TINE_KNOBS = {"Voicing": "tine_voicing", "Bark": "tine_bark", "Knock": "tine_knock",
+                   "Thickness": "tine_thickness"}
+    _TINE_OSCILLATOR_PARAMS = ["Wave", "Voicing", "Bark", "Knock", "Thickness",
+                               "Octave", "Drive", "P.Decay"]
     _TINE_KNOB_STEP = 0.05
     # Lines the top row of sections needs: the oscillator section with the tine knobs
-    _TOP_ROW_LINES = 21
+    _TOP_ROW_LINES = 23
 
     # Parameter metadata for CC 75 in focus mode: param_label → metadata tuple
     # Continuous: (attribute_name, min_val, max_val, is_logarithmic)
@@ -350,6 +352,7 @@ class SynthMode(Widget):
         "Voicing": ("tine_voicing", 0.0, 1.0, False),
         "Bark": ("tine_bark", 0.0, 1.0, False),
         "Knock": ("tine_knock", 0.0, 1.0, False),
+        "Thickness": ("tine_thickness", 0.0, 1.0, False),
         "Octave": ("DISCRETE_RANGE", -2, 2, "octave"),
         "Drive": ("filter_drive", 0.5, 8.0, False),
         "HPF Cut": ("hpf_cutoff", 20.0, 5000.0, True),
@@ -426,6 +429,7 @@ class SynthMode(Widget):
         self.tine_bark = params.get("tine_bark", 0.5)
         self.tine_knock = params.get("tine_knock", 0.5)
         self.tine_voicing = params.get("tine_voicing", 0.33)
+        self.tine_thickness = params.get("tine_thickness", 0.5)
         self.sine_mix   = params.get("sine_mix", 0.0)
         self.octave     = params["octave"]
         self.amp_level  = params["amp_level"]
@@ -2181,6 +2185,7 @@ class SynthMode(Widget):
         self.tine_bark     = params.get("tine_bark",     self.tine_bark)
         self.tine_knock    = params.get("tine_knock",    self.tine_knock)
         self.tine_voicing  = params.get("tine_voicing",  self.tine_voicing)
+        self.tine_thickness = params.get("tine_thickness", self.tine_thickness)
         self.amp_level  = params.get("amp_level", self.amp_level)
         self.cutoff        = params.get("cutoff",        self.cutoff)
         self.hpf_cutoff    = params.get("hpf_cutoff",    self.hpf_cutoff)
@@ -2245,6 +2250,7 @@ class SynthMode(Widget):
             tine_bark=self.tine_bark,
             tine_knock=self.tine_knock,
             tine_voicing=self.tine_voicing,
+            tine_thickness=self.tine_thickness,
             sine_mix=self.sine_mix,
             amp_level=self.amp_level,
             master_volume=self.master_volume,
@@ -2301,6 +2307,7 @@ class SynthMode(Widget):
             "tine_bark":       self.tine_bark,
             "tine_knock":      self.tine_knock,
             "tine_voicing":    self.tine_voicing,
+            "tine_thickness":  self.tine_thickness,
             "amp_level":       self.amp_level,
             "master_volume":   self.master_volume,
             "cutoff":          self.cutoff,
@@ -2417,6 +2424,7 @@ class SynthMode(Widget):
         "tine_voicing":   0.33,
         "tine_bark":      0.5,
         "tine_knock":     0.5,
+        "tine_thickness": 0.5,
         "octave":         0,
         "filter_drive":   1.0,
         "filter_routing": "lp_hp",

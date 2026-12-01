@@ -9,6 +9,7 @@ import numpy as np
 from music.drum_clock import DrumClock
 from music.drum_kit import DrumKit
 from music.sample_player import SamplePlayer, shape_sample
+from music.tine_beam import tine_geometry
 import threading
 import queue
 import random as _rnd
@@ -58,7 +59,10 @@ _PIANO_NS: np.ndarray = np.arange(1, _PIANO_N_PARTIALS + 1, dtype=np.float32)
 
 # ── Electric piano ("tine") synthesis constants ──────────────────────────────
 # The struck tine's metallic overtone, as a multiple of the note's frequency.
-_TINE_STRIKE_RATIO: float = 7.11
+# The clank is the tine's third mode, gone almost as soon as it is heard
+_TINE_CLANK_LEVEL: float = 0.05        # on the longest tines at full force
+_TINE_CLANK_SECONDS: float = 0.018     # time constant of its fall
+_TINE_CLANK_RISE: float = 0.002        # time constant of its arrival
 _TINE_STRIKE_SECONDS: float = 0.045   # time constant of the strike's fall
 _TINE_STRIKE_RISE: float = 0.012      # time constant of the strike's arrival
 # The added harmonics start at this share of their strength and ease in
@@ -214,6 +218,8 @@ class Voice:
         self.tine_state: Optional[tuple] = None
         # What sets this strike apart from other strikes (a TineStrike)
         self.tine_strike: Optional[tuple] = None
+        # The tine that was struck (a TineGeometry), kept for as long as it sounds
+        self.tine_shape: Optional[tuple] = None
         # Where the pickup voicing stood at the end of the last buffer
         self.tine_offset: Optional[float] = None
         # The hammer knock being played out, and how much of it has sounded
@@ -408,6 +414,7 @@ class Voice:
         if was_silent:
             self.tine_state = None
             self.tine_strike = None
+            self.tine_shape = None
             self.tine_offset = None
             self.tine_knock = None
         # Use velocity_target for smoothing; velocity_current will ramp toward it.
@@ -505,6 +512,7 @@ class Voice:
         self.tine_time = 0.0
         self.tine_state = None
         self.tine_strike = None
+        self.tine_shape = None
         self.tine_offset = None
         self.tine_knock = None
         self.tine_knock_pos = 0
@@ -850,6 +858,8 @@ class SynthEngine:
         self.tine_knock = 0.5
         # "tine" waveform: where the tine rests at the pickup, barky (0.0) to warm (1.0)
         self.tine_voicing = 0.33
+        # How thick the tines are, thin and lively (0.0) to thick and round (1.0)
+        self.tine_thickness = 0.5
         self._tine_rng = np.random.default_rng()   # every knock is a little different
         # How much strikes differ and held notes move: 1.0 normally, 0.0 for none
         self._tine_variation = 1.0
@@ -2313,8 +2323,11 @@ class SynthEngine:
 
         The harder the strike, the further the tine swings in front of the pickup
         and the more harmonics it produces; as the swing shrinks the tone cleans
-        up. A short inharmonic overtone gives the metallic strike and a brief
-        knock the hammer and wooden key. Low notes ring longer than high ones.
+        up. A short inharmonic overtone gives the metallic strike, a briefer one
+        the clank of long tines, and a knock the hammer and wooden key. The
+        note and the thickness set the tine's length, and with it where those
+        overtones sit, how strong they are, how far it swings and how long it
+        rings. Low notes ring longer than high ones.
         Every strike differs a little, and a held note moves slowly and gently.
         brightness_fade (0-1) sets how quickly the swing settles.
         Only harmonics below Nyquist are built, so high notes add no false tones.
@@ -2326,16 +2339,22 @@ class SynthEngine:
         fade = float(np.interp(brightness_fade, [0.0, 1.0], [1.8, 0.15]))
         ring = float(np.interp(note, _TINE_RING_MIDI, _TINE_RING_SECONDS))
         strike = 0.003 + 0.028 * velocity ** 2
-        if _TINE_STRIKE_RATIO * frequency > 0.45 * self.sample_rate:
-            strike = 0.0
 
         if voice.tine_time == 0.0 or voice.tine_strike is None:
             voice.tine_strike = self._vary_tine_strike()
+            voice.tine_shape = tine_geometry(int(note), round(self.tine_thickness, 2))
         own = voice.tine_strike
-        strongest *= own.force
-        ring *= own.ring
-        strike *= own.tink
+        tine = voice.tine_shape
+        strongest *= own.force * tine.swing
+        ring *= own.ring * tine.ring
+        strike *= own.tink * tine.overtone_strength
         frequency *= own.tune
+        clank = _TINE_CLANK_LEVEL * velocity ** 2 * tine.clank_strength * own.tink
+        # Overtones above Nyquist would come back as false tones
+        if tine.overtone_ratio * frequency > 0.45 * self.sample_rate:
+            strike = 0.0
+        if tine.clank_ratio * frequency > 0.45 * self.sample_rate:
+            clank = 0.0
 
         def state_at(t: float) -> tuple:
             movement = 1.0 + own.movement_depth * math.sin(
@@ -2344,7 +2363,9 @@ class SynthEngine:
             arrival = 1.0 - math.exp(-t / _TINE_STRIKE_RISE)
             return (own.level * movement * math.exp(-t / ring),
                     movement * strongest * bloom * (0.3 + 0.7 * math.exp(-t / fade)),
-                    strike * arrival * math.exp(-t / _TINE_STRIKE_SECONDS))
+                    strike * arrival * math.exp(-t / _TINE_STRIKE_SECONDS),
+                    clank * (1.0 - math.exp(-t / _TINE_CLANK_RISE))
+                    * math.exp(-t / _TINE_CLANK_SECONDS))
 
         if voice.tine_time == 0.0:
             self._strike_tine_knock(voice, note, velocity)
@@ -2355,8 +2376,8 @@ class SynthEngine:
         # Ramp across the buffer, so a new strike on a ringing note cannot step
         steps = np.arange(frame_count, dtype=np.float32)
         ramp = steps / np.float32(frame_count)
-        level, tink = (np.float32(start[i]) + np.float32(end[i] - start[i]) * ramp
-                       for i in (0, 2))
+        level, tink, clack = (np.float32(start[i]) + np.float32(end[i] - start[i]) * ramp
+                              for i in (0, 2, 3))
         count = max(1, min(_TINE_HARMONICS, int(0.45 * self.sample_rate / frequency)))
         offset = (_TINE_PICKUP_BARKY
                   + (_TINE_PICKUP_WARM - _TINE_PICKUP_BARKY) * self.tine_voicing
@@ -2367,8 +2388,9 @@ class SynthEngine:
         first, last = _tine_pickup_harmonics(
             (start[1], end[1]), count, np.array([[before], [offset]]))
 
-        increments = np.array([frequency, frequency * _TINE_STRIKE_RATIO],
-                              dtype=np.float32) * np.float32(2.0 * np.pi / self.sample_rate)
+        increments = np.array(
+            [frequency, frequency * tine.overtone_ratio, frequency * tine.clank_ratio],
+            dtype=np.float32) * np.float32(2.0 * np.pi / self.sample_rate)
         body_phase = voice.partial_phases[0] + increments[0] * steps
         strike_phase = voice.partial_phases[1] + increments[1] * steps
         # Harmonics too faint to hear are left out, which saves work on soft notes
@@ -2384,10 +2406,13 @@ class SynthEngine:
             tones[1] += last[n]
             tones *= turn
         picked_up = tones[0].real + ramp * (tones[1].real - tones[0].real)
-        signal = level * (0.9 * picked_up + tink * np.sin(strike_phase))
+        overtones = tink * np.sin(strike_phase)
+        if max(start[3], end[3]) > 1e-4:
+            overtones += clack * np.sin(voice.partial_phases[2] + increments[2] * steps)
+        signal = level * (0.9 * picked_up + overtones)
 
-        voice.partial_phases[:2] = np.mod(
-            voice.partial_phases[:2] + increments * frame_count, np.float32(2.0 * np.pi))
+        voice.partial_phases[:3] = np.mod(
+            voice.partial_phases[:3] + increments * frame_count, np.float32(2.0 * np.pi))
         signal = (signal * np.float32(0.85)).astype(np.float32)
         if voice.tine_knock is not None:
             part = voice.tine_knock[voice.tine_knock_pos:voice.tine_knock_pos + frame_count]
@@ -3103,6 +3128,8 @@ class SynthEngine:
                         elif k == 'tine_knock':      self.tine_knock = float(v)
                         elif k == 'tine_voicing':
                             self.tine_voicing = min(1.0, max(0.0, float(v)))
+                        elif k == 'tine_thickness':
+                            self.tine_thickness = min(1.0, max(0.0, float(v)))
                         elif k == 'filter_drive':    self.filter_drive_target    = float(v)
                         elif k == 'filter_routing':  self.filter_routing         = v
                         elif k == 'attack':          self.attack_target  = float(v)
@@ -3908,6 +3935,7 @@ class SynthEngine:
                         ghost_slot.tine_state = best_v.tine_state
                         ghost_slot.tine_offset = best_v.tine_offset
                         ghost_slot.tine_strike = best_v.tine_strike
+                        ghost_slot.tine_shape = best_v.tine_shape
                         ghost_slot.tine_knock = best_v.tine_knock
                         ghost_slot.tine_knock_pos = best_v.tine_knock_pos
                         ghost_slot.drum_env = best_v.drum_env
@@ -5401,6 +5429,7 @@ class SynthEngine:
             "tine_bark":      self.tine_bark,
             "tine_knock":     self.tine_knock,
             "tine_voicing":   self.tine_voicing,
+            "tine_thickness": self.tine_thickness,
             "attack":         self.attack,
             "decay":          self.decay,
             "sustain":        self.sustain,
