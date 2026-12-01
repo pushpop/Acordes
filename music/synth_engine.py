@@ -727,6 +727,8 @@ class SynthEngine:
     _LOAD_HIGH = 0.65            # callback time / buffer time above which the budget shrinks
     _LOAD_LOW = 0.45             # below which the budget grows back
     _TAIL_FADE_S = 0.03          # time constant of a tail fade-out
+    _LOOPER_CLICK_LEVEL = 0.045   # peak of the looper's click on most beats
+    _LOOPER_CLICK_ACCENT = 0.07   # and on the first beat of each bar
     _TAIL_FLOOR = 0.003          # release tails below this level (-50 dB) are faded out
 
     def __init__(self, output_device_index=None, buffer_size=256, audio_backend=None,
@@ -1199,6 +1201,15 @@ class SynthEngine:
         # a 'metronome_tick' event is received. Avoids any secondary audio stream
         # opening (which conflicts with ASIO exclusive-mode drivers).
         self._metro_normal_buf, self._metro_accent_buf = self._generate_metro_clicks()
+        # The looper's own click while it is armed or recording: the metronome's
+        # tick, much softer, so it guides without covering what is played
+        self._looper_click_bufs = tuple(
+            (buf * (level / (np.abs(buf).max() + 1e-9))).astype(np.float32)
+            for buf, level in ((self._metro_normal_buf, self._LOOPER_CLICK_LEVEL),
+                               (self._metro_accent_buf, self._LOOPER_CLICK_ACCENT)))
+        self._looper_clicks: list = []        # sounding clicks: [buffer, read position]
+        self._looper_armed_samples = 0        # time since arming, for the click
+        self._looper_click_state = None       # looper state at the previous buffer
         self._metro_click_buf: Optional[np.ndarray] = None  # currently playing click
         self._metro_click_pos: int = 0                      # read position in click buf
 
@@ -4227,6 +4238,53 @@ class SynthEngine:
         v.onset_ms = onset_ms
         v.onset_samples = int(self.sample_rate * onset_ms / 1000.0) + 1
 
+    def _schedule_looper_clicks(self, frame_count: int) -> None:
+        """Start a soft click on every beat in this buffer while armed or recording.
+
+        Armed, the beats count from the moment of arming; recording, they count
+        from the first note, which the loop starts on. Desktop only.
+        """
+        looper = self._looper
+        state = looper.state
+        if state == looper.STATE_ARMED:
+            if self._looper_click_state != looper.STATE_ARMED:
+                self._looper_armed_samples = 0
+            start = self._looper_armed_samples
+            self._looper_armed_samples += frame_count
+        elif state == looper.STATE_RECORDING:
+            start = looper.playback_pos
+        else:
+            start = None
+        self._looper_click_state = state
+        if start is None:
+            return
+        beat = 60.0 / max(self.arp_bpm, 1.0) * self.sample_rate
+        # Beats are rounded to the nearest sample, so start from the one that rounds here
+        k = math.ceil((start - 0.5) / beat)
+        while True:
+            at = int(round(k * beat))
+            if at >= start + frame_count:
+                break
+            self._start_looper_click(at - start, k % looper.beats_per_bar == 0)
+            k += 1
+
+    def _start_looper_click(self, offset: int, accent: bool) -> None:
+        """Start one click offset samples into the coming buffer."""
+        self._looper_clicks.append([self._looper_click_bufs[1 if accent else 0], -offset])
+
+    def _mix_looper_clicks(self, out_l: np.ndarray, out_r: np.ndarray, frame_count: int) -> None:
+        """Add the sounding clicks to the output; a negative read position is a delay."""
+        for click in self._looper_clicks:
+            buf, pos = click
+            first = max(0, -pos)
+            src = max(0, pos)
+            n = min(frame_count - first, len(buf) - src)
+            if n > 0:
+                out_l[first:first + n] += buf[src:src + n]
+                out_r[first:first + n] += buf[src:src + n]
+            click[1] = pos + frame_count
+        self._looper_clicks = [c for c in self._looper_clicks if c[1] < len(c[0])]
+
     def _publish_looper_state(self) -> None:
         """Write the looper's state where the screen reads it.
 
@@ -4540,6 +4598,8 @@ class SynthEngine:
             # whose sample offset falls within this buffer. Events are fired
             # exactly like incoming MIDI — _trigger_note / _release_note — so
             # the looped notes go through the same voice allocation and DSP path.
+            if not self._IS_ARM:
+                self._schedule_looper_clicks(frame_count)
             _looper_events = self._looper.process_buffer(frame_count, self.arp_bpm)
             for (_lev_offset, _lev_e) in _looper_events:
                 if _lev_e['type'] == 'note_on':
@@ -4640,7 +4700,7 @@ class SynthEngine:
                 # triggered (in _trigger_note) and decremented here while draining so
                 # the callback returns to silence naturally once the tail expires.
                 if (self._fx_tail_samples <= 0 and self._metro_click_buf is None
-                        and not self._sample_player.active):
+                        and not self._sample_player.active and not self._looper_clicks):
                     if not self._IS_ARM and self._level_shm is not None:
                         # The screen reads the looper from here, so it must not
                         # stop changing while nothing sounds
@@ -5437,6 +5497,11 @@ class SynthEngine:
                 self._metro_click_pos += n_click
                 if self._metro_click_pos >= len(self._metro_click_buf):
                     self._metro_click_buf = None
+            # The looper's click, clean like the metronome's
+            if self._looper_clicks:
+                self._mix_looper_clicks(clipped_l, clipped_r, frame_count)
+                np.clip(clipped_l, -1.0, 1.0, out=clipped_l)
+                np.clip(clipped_r, -1.0, 1.0, out=clipped_r)
 
             # --- Output transformer: one-pole 18 kHz LP + even harmonic ---
             # The LP softens extreme highs (analog output transformer roundness).
