@@ -73,6 +73,8 @@ def _audio_process_main(cmd_queue, ready_event, error_event, error_msg_arr, star
                 engine.pitch_bend_change(msg['value'])
             elif msg_type == 'modulation':
                 engine.modulation_change(msg['value'])
+            elif msg_type == 'sustain_pedal':
+                engine.sustain_pedal_change(msg['down'])
             else:
                 # param_update, soft_all_notes_off, mute_gate, drum_trigger
                 # go directly to the engine's internal threading.Queue for
@@ -433,6 +435,9 @@ class SynthEngineProxy:
 
     def modulation_change(self, value: int):
         self._cmd_queue.put({'type': 'modulation', 'value': value})
+
+    def sustain_pedal_change(self, down: bool):
+        self._cmd_queue.put({'type': 'sustain_pedal', 'down': bool(down)})
 
     # ── Tambor drum trigger ───────────────────────────────────────
 
