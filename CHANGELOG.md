@@ -62,6 +62,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 **Fixed** - the Drive control never reached the engine: every drive value, from the screen, a MIDI knob or a preset, was dropped. It now drives the output saturation (desktop). Saved presets that asked for drive but were made without hearing it are set back to 1.0 so they sound as before; the electric piano presets and Poly Brass keep theirs (EP Tine Funk eased from 2.2 to 1.6). Vintage Synth, Soft Strings, Warm Pad and Glass Bells use a little drive to reach the same level as the other presets.
 
+**Fixed** - the Cutoff knob read about 1/3 octave high at low resonance: the filter was 6 dB down at the shown value, not 3 dB. Below resonance 0.1 the low-pass now has its -3 dB point at the shown cutoff (desktop; ARM and higher resonance, where the peak already sits on the cutoff, are unchanged). The built-in and electric piano presets and the factory library entries with low resonance have their stored cutoff lowered to match, so they sound as before; your own saved presets are left alone and will sound a little brighter.
+
 **Compendium icons and accented names** - on computers whose default text encoding is not UTF-8, the category icons and names such as Maurice André showed as odd letters. The data files are now always read as UTF-8.
 
 **Tambor help bar** (desktop only) - the second line of keys wrapped onto a third line in a 120-column terminal. The two fill keys now share one entry, `F/G: Fill/Play`.

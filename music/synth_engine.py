@@ -1509,6 +1509,17 @@ class SynthEngine:
                 print(f"Audio initialization failed: {e}")
                 self.running = False
 
+    @staticmethod
+    def _cutoff_calibration(resonance: float) -> float:
+        """Factor that makes the Cutoff setting the -3 dB point of the low-pass.
+
+        Two cascaded Butterworth sections are 6 dB down at their design frequency, so
+        without resonance the real -3 dB point sits at 0.8 of the setting. Resonance
+        raises a peak at the setting, which is the right place for it, so the
+        calibration fades out between resonance 0 and 0.1.
+        """
+        return 1.0 + 0.247 * max(0.0, 1.0 - resonance / 0.1)
+
     def _design_biquad_lpf_sos(self, cutoff: float, resonance: float) -> np.ndarray:
         """Design a 4-pole (24dB/oct) lowpass filter as two cascaded biquad sections.
 
@@ -1523,6 +1534,8 @@ class SynthEngine:
         at Q=1.2 (prevents runaway instability that a symmetric Q cascade would have).
         """
         sr = self.sample_rate
+        if not self._IS_ARM:
+            cutoff *= self._cutoff_calibration(resonance)
         f0 = float(np.clip(cutoff, 20.0, sr * 0.45))
         # Stage 1: carries the resonance peak (Q scales aggressively with resonance).
         Q1 = max(0.5, 0.707 + resonance * 11.293)   # 0.707 → 12.0

@@ -9,7 +9,7 @@
   "tine_voicing": 1.0,
   "tine_thickness": 0.65,
   "amp_level": 0.95,
-  "cutoff": 3200.0,
+  "cutoff": 2848.2,
   "hpf_cutoff": 20.0,
   "resonance": 0.05,
   "hpf_resonance": 0.0,
