@@ -6,7 +6,8 @@ from typing import Dict, Optional, Tuple
 
 import numpy as np
 
-MAX_PARTIALS = 32
+_TRANSVERSE_MOST = 32             # partials of the string's sideways motion
+MAX_PARTIALS = 38                  # and room for a few longitudinal ones
 _CONTROL_STEP = 32                 # samples between the points where the slow motion is worked out
 _NYQUIST_SHARE = 0.45
 _TARGET_RMS = 0.40                 # level of a note at its start, close to the other waves
@@ -45,6 +46,16 @@ _POLARISATION_RING_RATIO = 3.0       # the other polarisation rings this many ti
 _POLARISATION_CENTS = 0.45
 _FAST_RING_RATIO = 0.15            # the prompt sound fades in this share of the long ring
 
+# Stretch tuning (the Railsback curve): a tuner sets each note to the stretched partials of the notes
+# already tuned, so the bass ends up flat and the treble sharp; cents by MIDI note
+_STRETCH_MIDI = np.array([21.0, 36.0, 48.0, 60.0, 72.0, 84.0, 96.0, 108.0])
+_STRETCH_CENTS = np.array([-28.0, -12.0, -3.0, 0.0, 3.0, 8.0, 16.0, 28.0])
+# A string also stretches along its length; struck hard, a thick one sounds at the sums of pairs of
+# its partials ("phantom" partials): the strongest few of them, from the lowest partials
+_PHANTOM_FROM = 8
+_PHANTOM_MOST = 6
+_PHANTOM_LEVEL = 0.35
+
 _weights: Dict[Tuple[int, int], np.ndarray] = {}
 
 
@@ -68,6 +79,9 @@ class StringStrike:
     glide_tau: float
     strike_point: float
     pan: float                   # 0 left, 1 right: bass to the left, treble to the right
+    stiffness: float = 0.0       # the inharmonicity coefficient B the partials were stretched with
+    beat_scale: Optional[np.ndarray] = None   # how fast each partial's unison strings beat, against its pitch
+    phantoms: int = 0            # the last this many partials are longitudinal (phantom) ones
 
 
 def string_count(note: int) -> int:
@@ -102,9 +116,12 @@ def strike_model(note: int, velocity: float, frequency: float, partial_decay: fl
     jitter = lambda spread: 1.0 + spread * variation * rng.uniform(-1.0, 1.0)
 
     # Inharmonic partials below Nyquist
+    stiffness_knob = stiffness
     stiffness = float(np.interp(note, _B_MIDI, _B_VALUES)) * 2.0 ** ((stiffness - 0.5) * 4.0)
-    n = np.arange(1, MAX_PARTIALS + 1, dtype=np.float64)
+    n = np.arange(1, _TRANSVERSE_MOST + 1, dtype=np.float64)
     scale = n * np.sqrt(1.0 + stiffness * n * n)
+    stretch = float(np.interp(note, _STRETCH_MIDI, _STRETCH_CENTS)) * 2.0 * float(np.clip(stiffness_knob, 0.0, 1.0))
+    scale = scale * 2.0 ** (stretch / 1200.0)
     count = int(np.count_nonzero(frequency * scale < _NYQUIST_SHARE * sample_rate))
     count = max(1, count)
     n, scale = n[:count], scale[:count]
@@ -145,9 +162,41 @@ def strike_model(note: int, velocity: float, frequency: float, partial_decay: fl
     rise = float(np.interp(note, _RISE_MIDI, _RISE_SECONDS)) * (1.3 - 0.8 * velocity)
     rise_tau = rise / n ** 0.7
     glide = _GLIDE_MAX * thick * velocity ** 2
+    # The bridge pulls the unison strings' higher partials towards each other, so they beat
+    # more slowly than the strings' small mistuning alone would make them
+    beat_scale = 1.0 / np.sqrt(n)
+
+    # Longitudinal (phantom) partials of a thick string struck hard, at sums of pairs of partials
+    found = []
+    level = _PHANTOM_LEVEL * thick * velocity ** 2
+    if level > 0.02:
+        top = min(_PHANTOM_FROM, last)
+        for i in range(top):
+            for j in range(i, top):
+                total = scale[i] + scale[j]
+                if (frequency * total < _NYQUIST_SHARE * sample_rate
+                        and np.min(np.abs(scale - total)) > 1e-5):
+                    found.append((amps[i] * amps[j], total, i, j))
+        found = sorted(found, key=lambda f: -f[0])[:max(0, min(_PHANTOM_MOST, MAX_PARTIALS - last))]
+    if found:
+        loudest = float(amps.max())
+        pair_tau = np.array([min(slow_tau[i], slow_tau[j]) * 0.5 for _, _, i, j in found])
+        pair_n = np.array([float(i + j + 2) for _, _, i, j in found])
+        scale = np.concatenate([scale, [f[1] for f in found]])
+        amps = np.concatenate([amps, [level * f[0] / loudest for f in found]])
+        slow_tau = np.concatenate([slow_tau, pair_tau])
+        fast_tau = np.concatenate([fast_tau, pair_tau * _FAST_RING_RATIO])
+        pol_tau = np.concatenate([pol_tau, pair_tau * _POLARISATION_RING_RATIO])
+        fast_share = np.concatenate([fast_share, np.full(len(found), _FAST_SHARE[strings])])
+        pol_phase = np.concatenate([pol_phase, 2.0 * math.pi * rng.uniform(0.0, 1.0, len(found)) * variation])
+        phase = np.concatenate([phase, 1.2 * variation * rng.uniform(-1.0, 1.0, (strings, len(found)))], axis=1)
+        start = np.concatenate([start, -0.5 * math.pi + variation * rng.uniform(-1.0, 1.0, len(found))])
+        rise_tau = np.concatenate([rise_tau, rise / pair_n ** 0.7])
+        beat_scale = np.concatenate([beat_scale, np.full(len(found), beat_scale[-1])])
     return StringStrike(scale, amps, fast_tau, slow_tau, fast_share, _POLARISATION_SHARE, pol_tau, pol_phase,
                         cents, weights, phase, start, rise_tau,
-                        glide, _GLIDE_SECONDS, point, pan)
+                        glide, _GLIDE_SECONDS, point, pan,
+                        stiffness=stiffness, beat_scale=beat_scale, phantoms=len(found))
 
 
 def hammer_knock(note: int, velocity: float, sample_rate: int, rng: np.random.Generator,
@@ -204,6 +253,8 @@ def render_strings(model: StringStrike, frequency: float, age: float, frame_coun
     t = age + local
     hz = frequency * model.freq_scale
     apart = hz[None, :] * (2.0 ** (model.string_cents / 1200.0) - 1.0)[:, None]          # (strings, partials)
+    if model.beat_scale is not None:
+        apart = apart * model.beat_scale[None, :]
     angle = 2.0 * math.pi * apart[:, :, None] * t[None, None, :] + model.string_phase[:, :, None]
     beating = (model.string_weights[:, None, None] * np.exp(1j * angle)).sum(axis=0)
     # The strings moving together lose their energy to the board fast and do not beat; what is left

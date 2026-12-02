@@ -11,6 +11,8 @@ from music.arm_preset_scale import to_arm_scale
 # The ARM build is kept as it is: presets that need newer sounds are not offered there.
 IS_ARM = platform.machine() in ("armv7l", "aarch64")
 _DESKTOP_ONLY_WAVEFORMS = {"tine"}
+# The "AP Grand" pianos need the desktop struck-string model of the PSTR wave
+_DESKTOP_ONLY_PREFIXES = ("ap_",)
 
 # Built-in preset filenames — always shown first, sorted alphabetically.
 # Any file NOT in this set is treated as a user preset and appended in
@@ -260,6 +262,8 @@ class PresetManager:
                 with open(path, "r", encoding="utf-8") as f:
                     data = json.load(f)
                 if IS_ARM and data.get("waveform") in _DESKTOP_ONLY_WAVEFORMS:
+                    continue
+                if IS_ARM and path.name.startswith(_DESKTOP_ONLY_PREFIXES):
                     continue
                 if IS_ARM and (path.name in _BUILTIN_FILENAMES or path.name.startswith("ep_")):
                     # Shipped presets are written for the desktop scales; ARM keeps its own

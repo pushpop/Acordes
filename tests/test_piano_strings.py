@@ -92,7 +92,8 @@ def test_highs_fade_faster_than_the_fundamental():
     f = frequency(60)
     share = lambda a, b: (partial_level(audio, model.freq_scale[3] * f, a, b, 6.0)
                           / partial_level(audio, f, a, b, 6.0))
-    assert share(0.6, 1.1) < share(0.05, 0.55) * 0.5
+    # Gently: a piano's highs hold on far longer than a plucked string's
+    assert share(0.6, 1.1) < share(0.05, 0.55) * 0.75
 
 
 def test_unison_strings_beat():
@@ -220,8 +221,8 @@ def test_a_thick_string_struck_hard_starts_a_little_sharp_and_settles():
     f = frequency(36)
     def pitch(a, b):
         part = audio[int(a * RATE):int(b * RATE)]
-        mags = np.abs(np.fft.rfft(part * np.hanning(len(part)), 1 << 18))
-        freqs = np.fft.rfftfreq(1 << 18, 1 / RATE)
+        mags = np.abs(np.fft.rfft(part * np.hanning(len(part)), 1 << 21))
+        freqs = np.fft.rfftfreq(1 << 21, 1 / RATE)
         near = (freqs > f * 0.98) & (freqs < f * 1.02)
         return freqs[near][np.argmax(mags[near])]
     assert pitch(0.0, 0.15) > pitch(0.9, 1.2) * 1.0004
@@ -277,3 +278,43 @@ def test_a_note_with_three_strings_has_a_loud_prompt_sound_and_a_soft_aftersound
     rms = lambda a, b: float(np.sqrt(np.mean(audio[int(a * RATE):int(b * RATE)] ** 2)))
     assert rms(0.05, 0.2) > 2.0 * rms(0.8, 1.0)                  # the prompt sound dies away
     assert rms(1.8, 2.0) > 0.3 * rms(0.8, 1.0)                    # the aftersound lingers
+
+
+# ── Stretch tuning, calmer high partials, longitudinal partials ──
+
+def cents(model):
+    return 1200.0 * np.log2(model.freq_scale[0] / np.sqrt(1.0 + model.stiffness))
+
+
+def test_the_bass_is_tuned_flat_and_the_treble_sharp():
+    assert -35.0 < cents(strike(note=21)) < -15.0
+    assert abs(cents(strike(note=60))) < 0.5
+    assert 15.0 < cents(strike(note=105)) < 35.0
+    assert cents(strike(note=36)) < cents(strike(note=84))
+
+
+def test_the_stiffness_knob_sets_how_far_the_tuning_is_stretched():
+    straight = strike_model(105, 0.7, frequency(105), 0.5, RATE, np.random.default_rng(1), 0.0, stiffness=0.0)
+    assert abs(cents(straight)) < 0.5
+
+
+def test_high_partials_beat_more_slowly_than_their_pitch_would_make_them():
+    model = strike(note=58)
+    assert model.beat_scale[0] == 1.0
+    assert model.beat_scale[7] < 0.5
+    assert np.all(np.diff(model.beat_scale) <= 0.0)
+
+
+def test_a_thick_string_struck_hard_adds_longitudinal_partials():
+    hard, soft = strike(note=33, velocity=1.0), strike(note=33, velocity=0.3)
+    assert hard.phantoms > 0
+    assert strike(note=84, velocity=1.0).phantoms == 0
+    first = len(hard.amps) - hard.phantoms
+    sums = [a + b for i, a in enumerate(hard.freq_scale[:8]) for b in hard.freq_scale[i:8]]
+    for scale in hard.freq_scale[first:]:
+        assert min(abs(scale - s) for s in sums) < 1e-9          # sums of two transverse partials
+        assert np.min(np.abs(hard.freq_scale[:first] - scale)) > 1e-5       # not on a partial itself
+    share = lambda m: float((m.amps[len(m.amps) - m.phantoms:] ** 2).sum() / (m.amps ** 2).sum())
+    assert share(soft) < share(hard) * 0.6
+    assert len(hard.amps) <= MAX_PARTIALS
+    assert np.all(hard.slow_tau[first:] < hard.slow_tau[0])

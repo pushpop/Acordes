@@ -19,6 +19,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 **PSTR coupled strings** (desktop only) - the prompt sound is the strings moving together (fast, no beating), the aftersound is the strings pulling against each other (long, beating), plus a second string polarisation that rings longer.
 
+**PSTR stretch tuning, phantom partials and sympathetic strings** (desktop only) - notes follow the Railsback stretch (bass flat, treble sharp; the Stiffness knob scales it, 0 turns it off), high partials beat more slowly, thick bass strings struck hard add longitudinal (phantom) partials, and with the sustain pedal down a bank of undamped strings rings in answer to what is played.
+
+**AP Grand presets** (desktop only) - eight acoustic piano patches on the PSTR wave, marked "AP Grand" like the "EP Tine" ones: Concert, Felt, Bright, Ballad, Honky, Upright, Hall and Lo-Fi. Hidden on ARM, where PSTR keeps its original model.
+
 ### Fixed
 
 **Tambor per-pattern settings and drum editor** (desktop only) - ARM keeps the previous behaviour:

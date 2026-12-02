@@ -9,6 +9,7 @@ import numpy as np
 from music.drum_clock import DrumClock
 from music.drum_kit import DrumKit
 from music.sample_player import SamplePlayer, shape_sample
+from music.piano_resonance import SympatheticStrings
 from music.piano_strings import MAX_PARTIALS, StringStrike, hammer_knock, render_strings, strike_model
 from scipy.signal import lfilter
 
@@ -937,6 +938,8 @@ class SynthEngine:
         self.piano_body = 0.5
         self.piano_stiffness = 0.5
         self._tine_rng = np.random.default_rng()   # every knock is a little different
+        # The piano's undamped strings, ringing in answer while the pedal is down (desktop only)
+        self._sympathetic = None if self._IS_ARM else SympatheticStrings(self.sample_rate)
         # How much strikes differ and held notes move: 1.0 normally, 0.0 for none
         self._tine_variation = 1.0
 
@@ -3495,6 +3498,8 @@ class SynthEngine:
                                 self._arp_index = 0; self._arp_direction = 1
             elif e['type'] == 'all_notes_off':
                 self.sustain_pedal = False
+                if self._sympathetic is not None:
+                    self._sympathetic.reset()
                 self._looper_sounding.clear()
                 # A press queued before the silence must not put the pedal back down
                 pending_notes = [p for p in pending_notes if p['type'] != 'sustain_pedal']
@@ -5475,6 +5480,12 @@ class SynthEngine:
                     mixed_r += gs * np.sin(_ghost_ang) * ghost_gain
                     if synth_settings is not None:
                         self._swap_settings(synth_settings)
+
+            # Sympathetic strings: with the pedal down the other strings ring along with the piano
+            if self._sympathetic is not None and self.waveform == "piano_string" and not self._IS_ARM:
+                answer = self._sympathetic.process(0.5 * (mixed_l + mixed_r), self.sustain_pedal)
+                mixed_l += answer
+                mixed_r += answer
 
             # ── BBD-style Chorus (bypass when chorus_mix == 0) ───────────────
             # All taps read from the same shared ring buffer. Four LFO phases
