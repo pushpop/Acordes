@@ -212,20 +212,30 @@ def test_higher_partials_and_higher_keys_build_up_sooner():
     assert strike(note=40, velocity=0.2).rise_tau[0] > strike(note=40, velocity=1.0).rise_tau[0]
 
 
-def test_a_thick_string_struck_hard_starts_a_little_sharp_and_settles():
+def pitch_of(audio, f, a, b):
+    part = audio[int(a * RATE):int(b * RATE)]
+    mags = np.abs(np.fft.rfft(part * np.hanning(len(part)), 1 << 21))
+    freqs = np.fft.rfftfreq(1 << 21, 1 / RATE)
+    near = (freqs > f * 0.98) & (freqs < f * 1.02)
+    return freqs[near][np.argmax(mags[near])]
+
+
+def test_a_string_struck_hard_starts_sharp_and_falls_as_it_quietens():
+    # The tension a big swing adds raises the pitch; it falls away with the swing
     hard, soft = strike(note=36, velocity=1.0), strike(note=36, velocity=0.2)
-    assert hard.glide > soft.glide > 0.0
-    assert strike(note=84, velocity=1.0).glide == 0.0
-    assert hard.glide_tau > 0.05
+    assert hard.glide > 10.0 * soft.glide > 0.0
+    assert 0.004 < hard.glide < 0.006                         # about 7 to 10 cents at the strongest
+    assert hard.glide_tau > 0.25
     audio = play(hard, note=36, seconds=1.2)
-    f = frequency(36)
-    def pitch(a, b):
-        part = audio[int(a * RATE):int(b * RATE)]
-        mags = np.abs(np.fft.rfft(part * np.hanning(len(part)), 1 << 21))
-        freqs = np.fft.rfftfreq(1 << 21, 1 / RATE)
-        near = (freqs > f * 0.98) & (freqs < f * 1.02)
-        return freqs[near][np.argmax(mags[near])]
-    assert pitch(0.0, 0.15) > pitch(0.9, 1.2) * 1.0004
+    assert pitch_of(audio, frequency(36), 0.0, 0.15) > pitch_of(audio, frequency(36), 0.9, 1.2) * 1.0008
+
+
+def test_the_treble_glides_too_only_a_little_less():
+    bass, middle, treble = (strike(note=n, velocity=1.0).glide for n in (36, 73, 96))
+    assert bass >= middle > treble > 0.3 * bass
+    model = strike(note=73, velocity=1.0)
+    audio = play(model, note=73, seconds=1.2)
+    assert pitch_of(audio, frequency(73), 0.0, 0.15) > pitch_of(audio, frequency(73), 0.9, 1.2) * 1.0008
 
 
 def test_thick_strings_lose_their_highs_faster():

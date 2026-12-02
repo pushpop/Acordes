@@ -25,6 +25,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 **PSTR soundboard modes** (desktop only) - each hammer blow rings one fixed set of 40 board resonances (60 Hz to 2 kHz) from the note's own place on the bridge; a harder blow reaches higher modes, Body sets how loud they are, and they die before the strings, colouring the attack most in the treble.
 
+**PSTR pitch glide across the keyboard** (desktop only) - a hard blow starts a string up to about 9 cents sharp (a little less up the keyboard) and the pitch falls back over about a second as the swing dies, as measured on a grand. It grows with the square of velocity, so soft playing stays in tune.
+
 ### Fixed
 
 **Tambor per-pattern settings and drum editor** (desktop only) - ARM keeps the previous behaviour:

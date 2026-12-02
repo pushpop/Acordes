@@ -31,8 +31,13 @@ _KNOCK_SCALE = np.array([1.0, 0.8, 0.45])
 # soundboard have to be set moving; the high keys speak at once
 _RISE_MIDI = np.array([21.0, 60.0, 108.0])
 _RISE_SECONDS = np.array([0.030, 0.008, 0.001])
-_GLIDE_MAX = 0.0035               # a thick string struck hard starts this much sharp (about 6 cents)
-_GLIDE_SECONDS = 0.18
+# A string struck hard swings wide, which adds to its tension and raises its pitch; as the swing dies
+# the pitch falls back. At the strongest blow it starts this much sharp (about 9 cents), a little
+# less up the keyboard, and settles over about a second (measured on a grand: Chabassier et al. 2012)
+_GLIDE_MAX = 0.0052
+_GLIDE_MIDI = np.array([21.0, 60.0, 73.0, 91.0, 108.0])
+_GLIDE_SCALE = np.array([1.0, 0.95, 0.9, 0.55, 0.35])
+_GLIDE_SECONDS = 0.35
 # Above this the partials are rounded off, by MIDI note: a high string's overtones are felt-dulled and
 # lost in the air, and bare they sound glassy
 _ROUND_MIDI = np.array([60.0, 84.0, 108.0])
@@ -143,7 +148,7 @@ def strike_model(note: int, velocity: float, frequency: float, partial_decay: fl
 
     # Ring: lower partials last longer, the Partial Decay control sets how much longer
     ring = float(np.interp(note, _RING_MIDI, _RING_SECONDS)) * jitter(0.08)
-    # A thick (bass) string loses its highs sooner, and struck hard it stretches and starts a little sharp
+    # A thick (bass) string loses its highs sooner
     thick = float(np.clip((64.0 - note) / 36.0, 0.0, 1.0))
     slope = 0.1 + 0.6 * float(np.clip(partial_decay, 0.0, 1.0)) + 0.3 * thick
     slow_ring = np.maximum(ring / n ** slope, 0.06)
@@ -161,7 +166,7 @@ def strike_model(note: int, velocity: float, frequency: float, partial_decay: fl
     start = -0.5 * math.pi + 1.0 * variation * rng.uniform(-1.0, 1.0, last)
     rise = float(np.interp(note, _RISE_MIDI, _RISE_SECONDS)) * (1.3 - 0.8 * velocity)
     rise_tau = rise / n ** 0.7
-    glide = _GLIDE_MAX * thick * velocity ** 2
+    glide = _GLIDE_MAX * float(np.interp(note, _GLIDE_MIDI, _GLIDE_SCALE)) * velocity ** 2
     # The bridge pulls the unison strings' higher partials towards each other, so they beat
     # more slowly than the strings' small mistuning alone would make them
     beat_scale = 1.0 / np.sqrt(n)
