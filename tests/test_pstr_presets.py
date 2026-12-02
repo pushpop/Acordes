@@ -74,7 +74,7 @@ def played(filename, note=60, velocity=100):
 
 
 def test_the_felt_is_darker_than_the_bright():
-    assert brightness(played("ap_grand_felt.json"), 0.05, 0.6) < 0.6 * brightness(played("ap_grand_bright.json"), 0.05, 0.6)
+    assert brightness(played("ap_grand_felt.json"), 0.02, 0.25) < 0.6 * brightness(played("ap_grand_bright.json"), 0.02, 0.25)
 
 
 def test_every_preset_is_about_as_loud_as_the_concert():

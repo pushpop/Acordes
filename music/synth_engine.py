@@ -11,6 +11,7 @@ from music.drum_kit import DrumKit
 from music.sample_player import SamplePlayer, shape_sample
 from music.piano_resonance import SympatheticStrings
 from music.soundboard import Soundboard
+from music.piano_tuning import TEMPERAMENTS, TUNINGS, tuning_table
 from music.piano_strings import MAX_PARTIALS, StringStrike, hammer_knock, render_strings, strike_model
 from scipy.signal import lfilter
 
@@ -941,6 +942,10 @@ class SynthEngine:
         self.piano_detune = 0.5
         self.piano_body = 0.5
         self.piano_stiffness = 0.5
+        # How its 88 keys are tuned: a tuner's stretch or the Railsback curve, a temperament and its key
+        self.piano_tuning = "tuner"
+        self.piano_temperament = "equal"
+        self.piano_key = 0
         self._tine_rng = np.random.default_rng()   # every knock is a little different
         # The piano's undamped strings, ringing in answer while the pedal is down (desktop only)
         self._sympathetic = None if self._IS_ARM else SympatheticStrings(self.sample_rate)
@@ -2459,7 +2464,9 @@ class SynthEngine:
             model = strike_model(int(note), velocity, frequency, self.partial_decay_current,
                                  self.sample_rate, self._tine_rng, self._tine_variation,
                                  self.piano_hardness, self.piano_detune, self.piano_body,
-                                 self.piano_stiffness)
+                                 self.piano_stiffness,
+                                 float(tuning_table(self.piano_tuning, self.piano_temperament, self.piano_key,
+                                                    self.piano_stiffness)[int(np.clip(note, 0, 127))]))
             voice.tine_shape = model
             voice.string_phases[:] = 0.0
             voice.string_phases[:len(model.start_phase)] = model.start_phase
@@ -3463,6 +3470,12 @@ class SynthEngine:
                             self.tine_thickness = min(1.0, max(0.0, float(v)))
                         elif k in ('piano_hardness', 'piano_detune', 'piano_body', 'piano_stiffness'):
                             setattr(self, k, min(1.0, max(0.0, float(v))))
+                        elif k == 'piano_tuning':
+                            self.piano_tuning = v if v in TUNINGS else "tuner"
+                        elif k == 'piano_temperament':
+                            self.piano_temperament = v if v in TEMPERAMENTS else "equal"
+                        elif k == 'piano_key':
+                            self.piano_key = int(v) % 12
                         elif k == 'filter_drive':
                             self.filter_drive        = float(v)
                             self.filter_drive_target = float(v)
@@ -6068,6 +6081,9 @@ class SynthEngine:
             "piano_detune":    self.piano_detune,
             "piano_body":      self.piano_body,
             "piano_stiffness": self.piano_stiffness,
+            "piano_tuning":    self.piano_tuning,
+            "piano_temperament": self.piano_temperament,
+            "piano_key":       self.piano_key,
             "attack":         self.attack,
             "decay":          self.decay,
             "sustain":        self.sustain,

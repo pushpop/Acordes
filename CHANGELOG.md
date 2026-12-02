@@ -29,6 +29,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 **PSTR longitudinal partials** (desktop only) - a bass string struck hard also sounds its longitudinal series (a plain harmonic series about 14 times above the note, as measured on a grand), which arrives first as the metallic precursor of the attack and dies sooner than the note. It grows with the square of velocity and fades out above the low middle.
 
+**PSTR decay by frequency** (desktop only) - each partial dies by its pitch rather than its number: the fundamental's own ring plus losses that climb with frequency (about 1 to 12 per second over 0 to 10 kHz, as in the grand-piano model of Chabassier et al.), steeper for wound bass strings. Partial Decay sets how steep. The decay of the 4th and 8th partials now follows the piano recording closely.
+
+**PSTR key by key tuning and temperaments** (desktop only) - all 88 keys are tuned from a table. Tuning chooses how the octaves are stretched: Tuner (default) sets them octave by octave on the partials of the model's own strings, Railsback follows a measured grand piano curve; the Stiffness knob scales both, and every key carries a small fixed error like a real tuning. Temper chooses Equal, Werckmeister III, Vallotti, Kirnberger III or quarter-comma Meantone, and Key the note it is built on; A4 stays at 440 Hz. With PSTR chosen these three rows sit where the filter EG is on other waves (it is held still on PSTR). This replaces the single stretch curve of the stretch tuning change above.
+
 ### Fixed
 
 **Tambor per-pattern settings and drum editor** (desktop only) - ARM keeps the previous behaviour:

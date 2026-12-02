@@ -21,6 +21,7 @@ from textual.widgets import Label, Static
 from music.patch_roller import roll_patch
 from music.synth_engine import SynthEngine
 from music.tine_rules import TINE_FIXED, TINE_HPF_MAX
+from music.piano_tuning import KEY_NAMES, TEMPERAMENTS, TUNINGS
 from music.preset_manager import PresetManager, Preset, DEFAULT_PARAMS, PARAM_KEYS
 from music.factory_presets import get_factory_presets
 from components.header_widget import HeaderWidget
@@ -356,6 +357,11 @@ class SynthMode(Widget):
     _PIANO_OSCILLATOR_PARAMS = ["Wave", "Hardness", "Detune", "Body", "Stiffness",
                                 "Octave", "Drive", "P.Decay"]
     _ALL_KNOBS = {**_TINE_KNOBS, **_PIANO_KNOBS}
+    # The piano string holds the whole filter envelope still, so its tuning takes
+    # that section's place: row name → (parameter, choices)
+    _PIANO_TUNING_ROWS = {"Tuning": ("piano_tuning", list(TUNINGS)),
+                          "Temper": ("piano_temperament", list(TEMPERAMENTS)),
+                          "Key": ("piano_key", list(range(len(KEY_NAMES))))}
     _TINE_KNOB_STEP = 0.05
     # Rows the tine waveform holds still (see music/tine_rules.py). Each is dimmed,
     # marked "fixed" and skipped by the cursor: row name → (text, value widget)
@@ -403,6 +409,9 @@ class SynthMode(Widget):
         "Detune": ("piano_detune", 0.0, 1.0, False),
         "Body": ("piano_body", 0.0, 1.0, False),
         "Stiffness": ("piano_stiffness", 0.0, 1.0, False),
+        "Tuning": ("DISCRETE_LIST", list(TUNINGS), "piano_tuning", None),
+        "Temper": ("DISCRETE_LIST", list(TEMPERAMENTS), "piano_temperament", None),
+        "Key": ("DISCRETE_LIST", list(range(len(KEY_NAMES))), "piano_key", None),
         "Octave": ("DISCRETE_RANGE", -2, 2, "octave"),
         "Drive": ("filter_drive", 0.5, 8.0, False),
         "HPF Cut": ("hpf_cutoff", 20.0, 5000.0, True),
@@ -485,6 +494,9 @@ class SynthMode(Widget):
         self.piano_detune = params.get("piano_detune", 0.5)
         self.piano_body = params.get("piano_body", 0.5)
         self.piano_stiffness = params.get("piano_stiffness", 0.5)
+        self.piano_tuning = params.get("piano_tuning", "tuner")
+        self.piano_temperament = params.get("piano_temperament", "equal")
+        self.piano_key = params.get("piano_key", 0)
         self._focus_name: Optional[str] = None   # the row the cursor was last put on
         self.sine_mix   = params.get("sine_mix", 0.0)
         self._take_rank2(params)
@@ -607,6 +619,7 @@ class SynthMode(Widget):
         self.feg_sustain_display = None
         self.feg_release_display = None
         self.feg_amount_display  = None
+        self.piano_tuning_displays = {}     # tuning row name → value widget
         # LFO displays
         self.lfo_rate_display    = None
         self.lfo_depth_display   = None
@@ -799,6 +812,14 @@ class SynthMode(Widget):
                     yield Label(self._row_label("Amount", ""), classes="control-label", id="lbl-filter-eg-4")
                     self.feg_amount_display = Label(self._fmt_feg_amount(), classes="control-value", id="feg-amount-display")
                     yield self.feg_amount_display
+                    if not self._IS_ARM:
+                        for name in self._PIANO_TUNING_ROWS:
+                            yield Label(self._row_label(name, ""), classes="control-label",
+                                        id=f"lbl-piano-{name.lower()}")
+                            self.piano_tuning_displays[name] = Label(
+                                self._fmt_piano_tuning(name), classes="control-value",
+                                id=f"value-piano-{name.lower()}")
+                            yield self.piano_tuning_displays[name]
                     yield Label(self._section_bottom(), classes="section-bottom")
 
                 # ── AMP EG ───────────────────────────────────────────────
@@ -1318,6 +1339,8 @@ class SynthMode(Widget):
         try:
             lbl = self.query_one(f"#{wid_id}", Label)
             title = section.replace("_", " ").upper()
+            if section == "filter_eg" and self._piano_active():
+                title = "TUNING"
             lbl.update(self._section_top(title, self._focus_section == section))
         except Exception:
             pass
@@ -1339,6 +1362,9 @@ class SynthMode(Widget):
     def _tine_active(self) -> bool:
         return self.waveform in ("tine", "piano_string") and not self._IS_ARM
 
+    def _piano_active(self) -> bool:
+        return self.waveform == "piano_string" and not self._IS_ARM
+
     def _knobs(self) -> dict:
         """The oscillator knobs of the waveform now chosen: row name → parameter."""
         return self._PIANO_KNOBS if self.waveform == "piano_string" else self._TINE_KNOBS
@@ -1350,6 +1376,8 @@ class SynthMode(Widget):
             return rows
         if section == "oscillator":
             return self._PIANO_OSCILLATOR_PARAMS if self.waveform == "piano_string" else self._TINE_OSCILLATOR_PARAMS
+        if section == "filter_eg" and self._piano_active():
+            return list(self._PIANO_TUNING_ROWS)
         locked = self._TINE_LOCKED.get(section, {})
         return [name for name in rows if name not in locked]
 
@@ -1362,6 +1390,8 @@ class SynthMode(Widget):
     def _row_label_id(self, section: str, name: str) -> str:
         if name in self._ALL_KNOBS:
             return f"lbl-tine-{name.lower()}"
+        if name in self._PIANO_TUNING_ROWS:
+            return f"lbl-piano-{name.lower()}"
         # Other rows are numbered by their place in the section's usual list
         return f"lbl-{section.replace('_', '-')}-{self._SECTION_PARAMS[section].index(name)}"
 
@@ -1385,6 +1415,17 @@ class SynthMode(Widget):
                     widget.display = tine and name in shown_knobs
         if not found:
             return
+        piano = self._piano_active()
+        for index, name in enumerate(self._SECTION_PARAMS["filter_eg"]):
+            row = self._TINE_LOCKED["filter_eg"][name][1].replace("_", "-")
+            for selector in (f"#lbl-filter-eg-{index}", f"#{row}"):
+                for widget in self.query(selector):
+                    widget.display = not piano
+        for name in self._PIANO_TUNING_ROWS:
+            for selector in (f"#lbl-piano-{name.lower()}", f"#value-piano-{name.lower()}"):
+                for widget in self.query(selector):
+                    widget.display = piano
+        self._redraw_section_header("filter_eg")
         # The values and the dimming depend on the waveform
         self._display_cache.clear()
         with self._as_heard():
@@ -1724,7 +1765,8 @@ class SynthMode(Widget):
             elif name == "Vel":       self._do_adjust_vel_depth(direction)
         # FILTER EG
         elif sec == "filter_eg":
-            if name == "Atk":    self._do_adjust_feg_attack(direction)
+            if name in self._PIANO_TUNING_ROWS: self._do_step_piano_tuning(name, direction)
+            elif name == "Atk":  self._do_adjust_feg_attack(direction)
             elif name == "Dcy":  self._do_adjust_feg_decay(direction)
             elif name == "Sus":  self._do_adjust_feg_sustain(direction)
             elif name == "Rel":  self._do_adjust_feg_release(direction)
@@ -1772,6 +1814,20 @@ class SynthMode(Widget):
         if self.waveform_shape_display:
             self.waveform_shape_display.update(self._fmt_waveform_shape())
         self._sync_tine_rows()
+        self._mark_dirty()
+        self._autosave_state()
+
+    def _do_step_piano_tuning(self, name: str, direction: str = "up"):
+        """Step one of the piano's tuning rows through its choices, round and round."""
+        key, choices = self._PIANO_TUNING_ROWS[name]
+        value = getattr(self, key)
+        index = choices.index(value) if value in choices else 0
+        value = choices[(index + (1 if direction == "up" else -1)) % len(choices)]
+        setattr(self, key, value)
+        self.synth_engine.update_parameters(**{key: value})
+        display = self.piano_tuning_displays.get(name)
+        if display:
+            display.update(self._fmt_piano_tuning(name))
         self._mark_dirty()
         self._autosave_state()
 
@@ -2371,6 +2427,9 @@ class SynthMode(Widget):
         self.piano_detune = params.get("piano_detune", self.piano_detune)
         self.piano_body = params.get("piano_body", self.piano_body)
         self.piano_stiffness = params.get("piano_stiffness", self.piano_stiffness)
+        self.piano_tuning = params.get("piano_tuning", self.piano_tuning)
+        self.piano_temperament = params.get("piano_temperament", self.piano_temperament)
+        self.piano_key = params.get("piano_key", self.piano_key)
         self.amp_level  = params.get("amp_level", self.amp_level)
         self.cutoff        = params.get("cutoff",        self.cutoff)
         self.hpf_cutoff    = params.get("hpf_cutoff",    self.hpf_cutoff)
@@ -2440,6 +2499,9 @@ class SynthMode(Widget):
             piano_detune=self.piano_detune,
             piano_body=self.piano_body,
             piano_stiffness=self.piano_stiffness,
+            piano_tuning=self.piano_tuning,
+            piano_temperament=self.piano_temperament,
+            piano_key=self.piano_key,
             sine_mix=self.sine_mix,
             # The ARM build keeps playing without the layer, as it always has
             **({} if self._IS_ARM else {name: getattr(self, name) for name in self._RANK2_OFF}),
@@ -2504,6 +2566,9 @@ class SynthMode(Widget):
             "piano_detune":    self.piano_detune,
             "piano_body":      self.piano_body,
             "piano_stiffness": self.piano_stiffness,
+            "piano_tuning":    self.piano_tuning,
+            "piano_temperament": self.piano_temperament,
+            "piano_key":       self.piano_key,
             "amp_level":       self.amp_level,
             "master_volume":   self.master_volume,
             "cutoff":          self.cutoff,
@@ -2625,6 +2690,9 @@ class SynthMode(Widget):
         "piano_detune":   0.5,
         "piano_body":     0.5,
         "piano_stiffness": 0.5,
+        "piano_tuning":   "tuner",
+        "piano_temperament": "equal",
+        "piano_key":      0,
         "rank2_enabled":  False,
         "octave":         0,
         "filter_drive":   1.0,
@@ -2762,7 +2830,14 @@ class SynthMode(Widget):
                 self._mark_dirty(); self._autosave_state()
 
         elif sec == "filter_eg":
-            if name == "Atk":
+            if name in self._PIANO_TUNING_ROWS:
+                key = self._PIANO_TUNING_ROWS[name][0]
+                setattr(self, key, ini[key])
+                self.synth_engine.update_parameters(**{key: ini[key]})
+                display = self.piano_tuning_displays.get(name)
+                if display: display.update(self._fmt_piano_tuning(name))
+                self._mark_dirty(); self._autosave_state()
+            elif name == "Atk":
                 self.feg_attack = ini["feg_attack"]
                 _push_and_refresh("feg_attack", "feg_attack_display", lambda: self._fmt_time(self.feg_attack))
             elif name == "Dcy":
@@ -3560,7 +3635,9 @@ class SynthMode(Widget):
                 pass  # Velocity depth excluded from randomization — user sets this manually
         # ── Filter EG ─────────────────────────────────────────────
         elif sec == "filter_eg":
-            label = self._SECTION_PARAMS["filter_eg"][self._focus_param]
+            label = name
+            if label in self._PIANO_TUNING_ROWS:
+                return  # Tuning excluded from randomization; user sets this manually
             if label == "Atk":
                 self.feg_attack = round(random.uniform(0.008, 2.0), 3)
                 self.synth_engine.update_parameters(feg_attack=self.feg_attack)
@@ -3720,6 +3797,8 @@ class SynthMode(Widget):
         u("feg_sustain",    self.feg_sustain_display,      self._fmt_knob(self.feg_sustain, 0.0, 1.0, f"{int(self.feg_sustain * 100)}%"))
         u("feg_release",    self.feg_release_display,      self._fmt_time(self.feg_release))
         u("feg_amount",     self.feg_amount_display,       self._fmt_feg_amount())
+        for name, display in self.piano_tuning_displays.items():
+            u(f"piano-{name}", display, self._fmt_piano_tuning(name))
         # Mixer
         u("voice_type",     self.voice_type_display,       self._fmt_voice_type())
         u("amp",            self.amp_display,              self._fmt_knob(self.amp_level, 0.0, 1.0, f"{int(self.amp_level * 100)}%"))
@@ -3780,6 +3859,17 @@ class SynthMode(Widget):
     def _row_sep(self) -> str:
         """Thin separator row inside a section."""
         return f"[#a06000]│[dim]{'─' * self._W}[/dim]│[/#a06000]"
+
+    def _fmt_piano_tuning(self, name: str) -> str:
+        """The choice now made on a tuning row, between the arrows that step it."""
+        key, choices = self._PIANO_TUNING_ROWS[name]
+        value = getattr(self, key)
+        value = value if value in choices else choices[0]
+        shown = (TUNINGS if name == "Tuning" else TEMPERAMENTS if name == "Temper" else KEY_NAMES)[value]
+        plain = f"‹ {shown} ›"
+        pad = max(0, self._W - len(plain))
+        return (f"[#a06000]│[/]{' ' * (pad // 2)}[bold #d79b00]{plain}[/]"
+                f"{' ' * (pad - pad // 2)}[#a06000]│[/]")
 
     # ── Tine knobs: two rows each, so all three fit where Noise and Shape were ──
 

@@ -88,6 +88,9 @@ DEFAULT_PARAMS: dict = {
     "piano_detune": 0.5,     # "piano_string" unison strings, clean (0.0) to wide (1.0)
     "piano_body": 0.5,       # "piano_string" soundboard colour and hammer knock (0.0-1.0)
     "piano_stiffness": 0.5,  # "piano_string" stiffness, partials stretched less (0.0) to more (1.0)
+    "piano_tuning": "tuner",       # "piano_string" key tuning: "tuner" stretch or "railsback" curve
+    "piano_temperament": "equal",  # "piano_string" temperament (see music/piano_tuning.py)
+    "piano_key": 0,                # key the temperament is built on, 0 (C) to 11 (B)
     "amp_level": 0.95,
     "cutoff": 2000.0,
     "hpf_cutoff": 20.0,

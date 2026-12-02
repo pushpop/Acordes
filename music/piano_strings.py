@@ -15,9 +15,10 @@ _FELT_FLOOR_HZ, _FELT_SPAN_HZ = 450.0, 9500.0
 _DAMPER_SECONDS = 0.35             # how fast the damper takes the second partial; the nth is (n-1) times faster
 _KNOCK_SECONDS = 0.08
 
-# Inharmonicity coefficient B by MIDI note; the middle of the range follows a recording of a piano
+# Inharmonicity coefficient B by MIDI note; the middle of the range follows a recording of a piano, the
+# bass the usual grand: lowest around C2 to C3, rising again on the short wound strings at the bottom
 _B_MIDI = np.array([21, 36, 48, 60, 72, 84, 96, 108], dtype=np.float64)
-_B_VALUES = np.array([6e-5, 1e-4, 1.4e-4, 2.9e-4, 1e-3, 3.5e-3, 8e-3, 1.5e-2])
+_B_VALUES = np.array([4e-4, 1.1e-4, 1.2e-4, 2.9e-4, 1e-3, 3.5e-3, 8e-3, 1.5e-2])
 # Seconds the fundamental takes to fall 60 dB when the key is held
 _RING_MIDI = _B_MIDI
 _RING_SECONDS = np.array([48.0, 32.0, 22.0, 14.0, 8.0, 4.5, 2.2, 1.1])
@@ -49,12 +50,13 @@ _FAST_SHARE = {1: 0.0, 2: 0.22, 3: 0.3}
 _POLARISATION_SHARE = 0.12
 _POLARISATION_RING_RATIO = 3.0       # the other polarisation rings this many times longer
 _POLARISATION_CENTS = 0.45
+# Losses that grow with frequency, on top of the fundamental's own (per second, per Hz and per Hz
+# squared): a partial dies by its pitch, not its number, rising from about 1 to 12 per second over
+# 0 to 10 kHz on a C#5 (Chabassier et al. 2012) and fitted to a recording in the middle range
+_LOSS_PER_HZ = 4e-4
+_LOSS_PER_HZ2 = 8e-8
 _FAST_RING_RATIO = 0.15            # the prompt sound fades in this share of the long ring
 
-# Stretch tuning (the Railsback curve): a tuner sets each note to the stretched partials of the notes
-# already tuned, so the bass ends up flat and the treble sharp; cents by MIDI note
-_STRETCH_MIDI = np.array([21.0, 36.0, 48.0, 60.0, 72.0, 84.0, 96.0, 108.0])
-_STRETCH_CENTS = np.array([-28.0, -12.0, -3.0, 0.0, 3.0, 8.0, 16.0, 28.0])
 # A string also stretches along its length; struck hard, a thick one sounds at the sums of pairs of
 # its partials ("phantom" partials): the strongest few of them, from the lowest partials
 _PHANTOM_FROM = 8
@@ -100,6 +102,11 @@ class StringStrike:
     longitudinal: int = 0        # and just before them this many are the string's longitudinal series
 
 
+def inharmonicity(note: int, stiffness: float = 0.5) -> float:
+    """The inharmonicity coefficient B of a key's strings; the Stiffness knob (0.5 usual) scales it."""
+    return float(np.interp(note, _B_MIDI, _B_VALUES)) * 2.0 ** ((stiffness - 0.5) * 4.0)
+
+
 def string_count(note: int) -> int:
     """Strings struck together: one wound string in the deep bass, two below, three above."""
     return 1 if note < 30 else (2 if note < 46 else 3)
@@ -120,24 +127,27 @@ def body_gain(frequencies: np.ndarray) -> np.ndarray:
 def strike_model(note: int, velocity: float, frequency: float, partial_decay: float,
                  sample_rate: int, rng: np.random.Generator, variation: float = 1.0,
                  hardness: float = 0.5, detune: float = 0.5, body: float = 0.5,
-                 stiffness: float = 0.5) -> StringStrike:
+                 stiffness: float = 0.5, tune_cents: Optional[float] = None) -> StringStrike:
     """Work out one strike: strings, spectrum from the touch, and how each partial rings.
 
     The four voicing knobs run 0 to 1 and sound as before at 0.5: felt hardness, how far
     the unison strings are out of tune, how much the soundboard colours the tone, and
     how stiff the strings are (how far the partials stretch above exact multiples).
+    `tune_cents` is where the key is tuned against equal temperament (see piano_tuning);
+    without it the key is tuned as a tuner would, in equal temperament.
     """
     velocity = float(np.clip(velocity, 0.0, 1.0))
     strings = string_count(note)
     jitter = lambda spread: 1.0 + spread * variation * rng.uniform(-1.0, 1.0)
 
     # Inharmonic partials below Nyquist
-    stiffness_knob = stiffness
-    stiffness = float(np.interp(note, _B_MIDI, _B_VALUES)) * 2.0 ** ((stiffness - 0.5) * 4.0)
+    if tune_cents is None:
+        from music.piano_tuning import tuning_table
+        tune_cents = float(tuning_table("tuner", "equal", 0, stiffness)[int(np.clip(note, 0, 127))])
+    stiffness = inharmonicity(note, stiffness)
     n = np.arange(1, _TRANSVERSE_MOST + 1, dtype=np.float64)
     scale = n * np.sqrt(1.0 + stiffness * n * n)
-    stretch = float(np.interp(note, _STRETCH_MIDI, _STRETCH_CENTS)) * 2.0 * float(np.clip(stiffness_knob, 0.0, 1.0))
-    scale = scale * 2.0 ** (stretch / 1200.0)
+    scale = scale * 2.0 ** (tune_cents / 1200.0)
     count = int(np.count_nonzero(frequency * scale < _NYQUIST_SHARE * sample_rate))
     count = max(1, count)
     n, scale = n[:count], scale[:count]
@@ -157,13 +167,14 @@ def strike_model(note: int, velocity: float, frequency: float, partial_decay: fl
     last = int(np.nonzero(keep)[0][-1]) + 1
     n, scale, amps = n[:last], scale[:last], amps[:last]
 
-    # Ring: lower partials last longer, the Partial Decay control sets how much longer
+    # Ring: the fundamental's own ring, and losses that climb with each partial's frequency; the
+    # Partial Decay control sets how steeply, and a thick (wound bass) string loses its highs sooner
     ring = float(np.interp(note, _RING_MIDI, _RING_SECONDS)) * jitter(0.08)
-    # A thick (bass) string loses its highs sooner
     thick = float(np.clip((64.0 - note) / 36.0, 0.0, 1.0))
-    slope = 0.1 + 0.6 * float(np.clip(partial_decay, 0.0, 1.0)) + 0.3 * thick
-    slow_ring = np.maximum(ring / n ** slope, 0.06)
-    slow_tau = slow_ring / math.log(1000.0)
+    steep = (0.1 + 1.9 * float(np.clip(partial_decay, 0.0, 1.0))) * (1.0 + thick)
+    hz = frequency * scale
+    loss = math.log(1000.0) / ring + steep * (_LOSS_PER_HZ * hz + _LOSS_PER_HZ2 * hz * hz)
+    slow_tau = np.maximum(1.0 / loss, 0.06 / math.log(1000.0))
     fast_tau = slow_tau * _FAST_RING_RATIO
     pol_tau = slow_tau * _POLARISATION_RING_RATIO
     pol_phase = 2.0 * math.pi * rng.uniform(0.0, 1.0, last) * variation

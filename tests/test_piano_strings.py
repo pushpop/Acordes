@@ -238,9 +238,31 @@ def test_the_treble_glides_too_only_a_little_less():
     assert pitch_of(audio, frequency(73), 0.0, 0.15) > pitch_of(audio, frequency(73), 0.9, 1.2) * 1.0008
 
 
+def extra_loss(note, hz):
+    """How much faster than the fundamental the partial nearest `hz` dies (per second)."""
+    model = strike(note=note)
+    sideways = len(model.amps) - model.phantoms - model.longitudinal
+    k = int(np.argmin(np.abs(model.freq_scale[:sideways] * frequency(note) - hz)))
+    return 1.0 / model.slow_tau[k] - 1.0 / model.slow_tau[0], model.freq_scale[k] * frequency(note)
+
+
+def test_a_partial_dies_by_its_frequency_not_its_number():
+    # The losses grow with frequency (Chabassier et al. 2012): partials near the same pitch of two notes
+    # die about as fast, whatever their number
+    (a, fa), (b, fb) = extra_loss(66, 2200.0), extra_loss(78, 2200.0)
+    assert abs(fa - fb) < 250.0
+    assert abs(a - b) < 0.2 * max(a, b)
+
+
+def test_the_losses_climb_steeply_in_the_highs():
+    low, _ = extra_loss(66, 4000.0)
+    high, _ = extra_loss(66, 8000.0)
+    assert high > 2.5 * low > 0.0
+
+
 def test_thick_strings_lose_their_highs_faster():
-    ratio = lambda note: strike(note=note).slow_tau[5] / strike(note=note).slow_tau[0]
-    assert ratio(33) < ratio(70)
+    # At the same frequency a wound bass string loses more than a plain one
+    assert extra_loss(33, 1000.0)[0] > 1.5 * extra_loss(70, 1000.0)[0]
 
 
 # ── Round, not glassy, in the high register ──────────────────────
@@ -296,16 +318,17 @@ def cents(model):
     return 1200.0 * np.log2(model.freq_scale[0] / np.sqrt(1.0 + model.stiffness))
 
 
-def test_the_bass_is_tuned_flat_and_the_treble_sharp():
-    assert -35.0 < cents(strike(note=21)) < -15.0
-    assert abs(cents(strike(note=60))) < 0.5
-    assert 15.0 < cents(strike(note=105)) < 35.0
-    assert cents(strike(note=36)) < cents(strike(note=84))
+def test_a_key_is_tuned_by_the_tuning_table():
+    from music.piano_tuning import tuning_table
+    table = tuning_table("tuner", "equal", 0)
+    for note in (21, 60, 105):
+        assert cents(strike(note=note)) == pytest.approx(table[note], abs=1e-6)
+    assert cents(strike(note=21)) < -10.0 and cents(strike(note=105)) > 10.0
 
 
-def test_the_stiffness_knob_sets_how_far_the_tuning_is_stretched():
-    straight = strike_model(105, 0.7, frequency(105), 0.5, RATE, np.random.default_rng(1), 0.0, stiffness=0.0)
-    assert abs(cents(straight)) < 0.5
+def test_a_strike_can_be_given_its_tuning():
+    tuned = strike_model(64, 0.7, frequency(64), 0.5, RATE, np.random.default_rng(1), 0.0, tune_cents=-13.7)
+    assert cents(tuned) == pytest.approx(-13.7, abs=1e-6)
 
 
 def test_high_partials_beat_more_slowly_than_their_pitch_would_make_them():

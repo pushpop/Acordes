@@ -112,7 +112,7 @@ def test_a_voice_that_is_reused_for_the_other_waves_has_no_stale_strings():
 
 
 def brightness(audio):
-    part = audio[int(0.05 * RATE):int(0.6 * RATE)]
+    part = audio[int(0.02 * RATE):int(0.25 * RATE)]           # the strike, where the hammer shows
     mags = np.abs(np.fft.rfft(part[:, 0] * np.hanning(len(part))))
     freqs = np.fft.rfftfreq(len(part), 1 / RATE)
     return float((mags * freqs).sum() / mags.sum())
@@ -175,3 +175,24 @@ def test_the_arm_build_keeps_the_piano_in_one_place(monkeypatch):
     engine = steady()
     engine.note_on(60, 100)
     assert correlation(seconds(engine, 1.0)[int(0.1 * RATE):]) > 0.99
+
+
+def tuned_cents(engine, note):
+    engine.note_on(note, 100)
+    seconds(engine, 0.05)
+    voice = next(v for v in engine.voices if v.midi_note == note and v.note_active)
+    model = voice.tine_shape
+    return 1200.0 * np.log2(model.freq_scale[0] / np.sqrt(1.0 + model.stiffness))
+
+
+def test_the_engine_tunes_each_key_by_its_tuning_and_temperament():
+    from music.piano_tuning import tuning_table
+    engine = steady(piano_tuning="railsback", piano_temperament="meantone", piano_key=2)
+    expected = tuning_table("railsback", "meantone", 2, 0.5)
+    for note in (30, 64, 100):
+        assert tuned_cents(engine, note) == pytest.approx(expected[note], abs=1e-6)
+
+
+def test_the_tuning_settings_are_checked():
+    engine = steady(piano_tuning="nonsense", piano_temperament="nonsense", piano_key=14)
+    assert (engine.piano_tuning, engine.piano_temperament, engine.piano_key) == ("tuner", "equal", 2)
