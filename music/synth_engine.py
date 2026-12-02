@@ -891,6 +891,9 @@ class SynthEngine:
         # Desktop: a Release setting is the time to fall 60 dB (ARM: the time constant of
         # the fade, which is this many times shorter than the sound takes to die)
         self._RELEASE_TIME_CONSTANTS = 1.0 if self._IS_ARM else math.log(1000.0)
+        # Desktop: Decay falls exponentially toward the sustain level and has settled within
+        # 60 dB of the gap at the Decay time (ARM, and drum hits: a straight line)
+        self._DECAY_CURVED = not self._IS_ARM
 
         # ── Piano string synthesis parameters ────────────────────────────────
         # partial_decay controls how fast higher harmonics decay relative to the
@@ -2232,7 +2235,11 @@ class SynthEngine:
             dec_mask = (times >= attack) & (times < dec_end)
             if decay > 0:
                 p = (times[dec_mask] - attack) / decay
-                envelope[dec_mask] = v_int * (1.0 - p * (1.0 - sustain))
+                if self._DECAY_CURVED and voice.drum_env is None:
+                    envelope[dec_mask] = v_int * (
+                        sustain + (1.0 - sustain) * np.exp(-p * self._RELEASE_TIME_CONSTANTS))
+                else:
+                    envelope[dec_mask] = v_int * (1.0 - p * (1.0 - sustain))
             else: envelope[dec_mask] = v_int * sustain
             envelope[times >= dec_end] = v_int * sustain
             if times[0] < 0.0:
@@ -3142,7 +3149,11 @@ class SynthEngine:
         atk = max(0.001, self.feg_attack)
         dcy = max(0.001, self.feg_decay)
         sus = float(np.clip(self.feg_sustain, 0.0, 1.0))
-        decay = 1.0 - ((times - atk) / dcy) * (1.0 - sus)
+        progress = (times - atk) / dcy
+        if self._DECAY_CURVED:
+            decay = sus + (1.0 - sus) * np.exp(-progress * self._RELEASE_TIME_CONSTANTS)
+        else:
+            decay = 1.0 - progress * (1.0 - sus)
         return np.clip(np.where(times < atk, times / atk,
                                 np.where(times < atk + dcy, decay, sus)), 0.0, 1.0)
 

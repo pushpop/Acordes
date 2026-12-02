@@ -50,13 +50,15 @@ def resting(**settings):
 def test_a_fast_filter_envelope_reaches_its_peak():
     marks = cutoffs_over_time(**ACID)
     peak = 300.0 * 2 ** (0.35 * 6.0) * resting(**ACID)       # the amount is octaves
-    assert max(c for t, c in marks if t < 0.02) > 0.9 * peak
+    # The decay is a curve that falls straight after the 3 ms attack, so the peak is brief
+    assert max(c for t, c in marks if t < 0.02) > 0.8 * peak
 
 
 @pytest.mark.parametrize("t", [0.04, 0.08, 0.12])
 def test_the_filter_follows_the_envelope_decay(t):
     marks = cutoffs_over_time(**ACID)
-    ideal = 300.0 * 2 ** (2.1 * (1.0 - (t - 0.003) / 0.18)) * resting(**ACID)
+    level = math.exp(-(t - 0.003) / 0.18 * math.log(1000.0))      # the decay is exponential
+    ideal = 300.0 * 2 ** (2.1 * level) * resting(**ACID)
     assert at(marks, t) == pytest.approx(ideal, rel=0.08)
 
 

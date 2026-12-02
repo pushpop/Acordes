@@ -3,7 +3,16 @@ ABOUTME: Factory preset generator for the Acordes synthesizer
 ABOUTME: Provides 128 professionally programmed presets across 8 categories
 """
 
+import json
+import platform
+from pathlib import Path
 from typing import Dict, Any, List
+
+from music.arm_preset_scale import to_desktop_scale
+
+# The ARM build is kept as it is: it offers the original library only
+IS_ARM = platform.machine() in ("armv7l", "aarch64")
+_LIBRARY_FILE = Path(__file__).parent.parent / "presets" / "factory_presets.json"
 
 # Discrete key tracking steps matching the UI selector (0%/25%/50%/75%/100%)
 _KT_STEPS = [0.0, 0.25, 0.5, 0.75, 1.0]
@@ -91,8 +100,8 @@ def create_preset(
     }
 
 
-def get_factory_presets() -> Dict[str, Dict[str, Any]]:
-    """Return all factory presets organized by category."""
+def _original_library() -> Dict[str, Dict[str, Any]]:
+    """The factory presets written in this file, organized by category."""
 
     presets = {
         "bass": {
@@ -278,6 +287,35 @@ def get_factory_presets() -> Dict[str, Dict[str, Any]]:
         },
     }
 
+    return presets
+
+
+def get_factory_presets() -> Dict[str, Dict[str, Any]]:
+    """Return all factory presets organized by category.
+
+    On desktop the sounds in presets/factory_presets.json replace the original ones of
+    the same name and add the rest (new categories included), so the library keeps
+    its other sounds. A missing or unreadable file leaves the original library.
+    """
+    presets = _original_library()
+    if IS_ARM:
+        return presets
+    # The original sounds were written for the ARM scales of cutoff, filter EG Amount and Release
+    for category in presets.values():
+        category["presets"] = [to_desktop_scale(p) for p in category["presets"]]
+    try:
+        extra = json.loads(_LIBRARY_FILE.read_text(encoding="utf-8"))["categories"]
+    except (OSError, ValueError, KeyError):
+        return presets
+    for category_id, category in extra.items():
+        target = presets.setdefault(category_id, {"name": category.get("name", category_id),
+                                                  "icon": category.get("icon", ""), "presets": []})
+        slots = {p["name"]: i for i, p in enumerate(target["presets"])}
+        for entry in category["presets"]:
+            if entry["name"] in slots:
+                target["presets"][slots[entry["name"]]] = entry
+            else:
+                target["presets"].append(entry)
     return presets
 
 

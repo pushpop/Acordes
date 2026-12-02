@@ -378,6 +378,7 @@ class SynthMode(Widget):
     # Release is the time to fall 60 dB on desktop, so it needs longer settings than the
     # ARM time constant does
     _RELEASE_RANGE = (0.008, 3.0) if IS_ARM else (0.035, 12.0)
+    _DECAY_MAX = 5.0 if IS_ARM else 12.0
 
     # Parameter metadata for CC 75 in focus mode: param_label → metadata tuple
     # Continuous: (attribute_name, min_val, max_val, is_logarithmic)
@@ -400,13 +401,13 @@ class SynthMode(Widget):
         "LPF Pk": ("resonance", 0.0, 1.0, False),
         "Route": ("DISCRETE_LIST", ["lp_hp", "bp_lp", "notch_lp", "lp_lp"], "filter_routing", None),
         "Attack": ("attack", 0.001, 3.0, False),
-        "Decay": ("decay", 0.001, 3.0, False),
+        "Decay": ("decay", 0.001, _DECAY_MAX if not IS_ARM else 3.0, False),
         "Sustain": ("sustain", 0.0, 1.0, False),
         "Release": ("release", _RELEASE_RANGE[0] if not IS_ARM else 0.001, _RELEASE_RANGE[1], False),
         "KTrack": ("key_tracking", 0.0, 1.0, False),
         "Vel": ("vel_depth", 0.0, 1.0, False),
         "Atk": ("feg_attack", 0.001, 3.0, False),
-        "Dcy": ("feg_decay", 0.001, 3.0, False),
+        "Dcy": ("feg_decay", 0.001, _DECAY_MAX if not IS_ARM else 3.0, False),
         "Sus": ("feg_sustain", 0.0, 1.0, False),
         "Rel": ("feg_release", 0.001, _RELEASE_RANGE[1], False),
         "Amount": ("feg_amount", -1.0, 1.0, False),
@@ -1981,7 +1982,7 @@ class SynthMode(Widget):
     @_unless_fixed_on_tine
     def _do_adjust_decay(self, direction: str = "up"):
         accel_ratio = 1.15 ** self._focus_accel_mult if self._focus_accel_mult > 1.0 else 1.15
-        self.decay = min(5.0, self.decay * accel_ratio) if direction == "up" else max(0.005, self.decay / accel_ratio)
+        self.decay = min(self._DECAY_MAX, self.decay * accel_ratio) if direction == "up" else max(0.005, self.decay / accel_ratio)
         self.synth_engine.update_parameters(decay=self.decay)
         if self.decay_display:
             self.decay_display.update(self._fmt_time(self.decay))
@@ -2161,8 +2162,11 @@ class SynthMode(Widget):
     @_unless_fixed_on_tine
     def _do_adjust_feg_decay(self, direction: str):
         step = 0.01 if self.feg_decay < 0.1 else (0.05 if self.feg_decay < 1.0 else 0.1)
+        if not IS_ARM and self.feg_decay >= 3.0:
+            step = 0.5
         step *= self._focus_accel_mult  # Apply focus-mode acceleration
-        self.feg_decay = max(0.005, min(4.0, self.feg_decay + (step if direction == "up" else -step)))
+        self.feg_decay = max(0.005, min(4.0 if IS_ARM else self._DECAY_MAX,
+                                        self.feg_decay + (step if direction == "up" else -step)))
         self.synth_engine.update_parameters(feg_decay=self.feg_decay)
         if self.feg_decay_display: self.feg_decay_display.update(self._fmt_time(self.feg_decay))
         self._mark_dirty(); self._autosave_state()

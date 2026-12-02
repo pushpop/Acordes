@@ -15,7 +15,7 @@
   "filter_routing": "lp_hp",
   "filter_mode": "ladder",
   "attack": 0.008,
-  "decay": 0.7,
+  "decay": 1.89,
   "sustain": 0.35,
   "release": 2.072,
   "rank2_enabled": false,
@@ -43,7 +43,7 @@
   "arp_range": 1,
   "voice_type": "poly",
   "feg_attack": 0.008,
-  "feg_decay": 0.35,
+  "feg_decay": 0.945,
   "feg_sustain": 0.0,
   "feg_release": 1.036,
   "feg_amount": 0.154

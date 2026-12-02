@@ -156,3 +156,41 @@ def test_only_sequencer_presets_start_the_arpeggiator():
 def test_the_theremin_and_chiptune_are_single_voice_leads():
     assert entry("Theremin")["voice_type"] == entry("Chiptune Lead")["voice_type"] == "mono"
     assert entry("Theremin")["lfo_target"] == "vco" and entry("Theremin")["lfo_depth"] > 0
+
+
+# ── What the app really offers ───────────────────────────────────
+
+def offered(monkeypatch=None, arm=False):
+    from music import factory_presets
+    if monkeypatch is not None:
+        monkeypatch.setattr(factory_presets, "IS_ARM", arm)
+    return factory_presets.get_factory_presets()
+
+
+def test_the_browser_offers_every_library_entry_on_desktop(monkeypatch):
+    library = offered(monkeypatch)
+    for category, entries in ((c, cat["presets"]) for c, cat in LIBRARY["categories"].items()):
+        shown = {p["name"]: p for p in library[category]["presets"]}
+        for p in entries:
+            assert shown[p["name"]]["release"] == p["release"], p["name"]
+    assert {"keys", "brass"} <= set(library)
+    assert [p["name"] for p in library["bass"]["presets"]].count("Deep Sub") == 1
+
+
+def test_the_old_library_stays_where_the_json_has_no_replacement(monkeypatch):
+    library = offered(monkeypatch)
+    assert len(library["fx"]["presets"]) == 16 and len(library["synth"]["presets"]) == 16
+    assert len(library["leads"]["presets"]) >= 16 and library["user"]["presets"] == []
+
+
+def test_the_arm_browser_keeps_the_original_library(monkeypatch):
+    library = offered(monkeypatch, arm=True)
+    assert "keys" not in library and "brass" not in library
+    assert all(len(library[c]["presets"]) == 16 for c in library if c != "user")
+
+
+def test_the_browser_screen_lists_the_new_sounds(monkeypatch):
+    from modes.preset_browser_modal import PresetBrowserScreen
+    screen = PresetBrowserScreen(offered(monkeypatch))
+    names = {name for _, name, _ in screen.all_presets}
+    assert set(NEW_SOUNDS) <= names

@@ -9,7 +9,7 @@
   "hpf_resonance": 0.2,
   "key_tracking": 0.5,
   "attack": 0.03,
-  "decay": 0.35,
+  "decay": 0.945,
   "sustain": 0.55,
   "release": 2.763,
   "intensity": 0.8

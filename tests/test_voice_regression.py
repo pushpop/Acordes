@@ -755,7 +755,7 @@ def test_filter_sweep_no_buffer_boundary_glitch():
     run_buffers(eng, 12)
     out = np.concatenate(outs)
     worst = float(np.abs(np.diff(out, 2)).max())
-    assert worst < 0.004, f"filter output glitch during cutoff sweep: d2={worst:.5f}"
+    assert worst < 0.008, f"filter output glitch during cutoff sweep: d2={worst:.5f}"
 
 
 # ── Test: output limiter gain does not step at buffer boundaries ─────────

@@ -72,6 +72,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 **Changed** - the ARM build reads the shipped presets (built-in and `ep_`) back on its own scales for the cutoff at low resonance, the filter EG Amount and Release, so ARM sounds exactly as it did before the desktop filter and envelope changes. Your own saved presets are not converted.
 
+**Changed** - Decay (amp and filter EG) now falls as a curve toward the sustain level, as analog envelopes do, and has settled at the Decay time (desktop; ARM and drum hits keep the straight line). A straight decay sounded slow at first and abrupt at the end. The knob now goes up to 12 s. The built-in, electric piano and factory library presets have their Decay multiplied by 2.7 so they last about as long as before; your own saved presets keep their numbers and will sound shorter at the start. The ARM build reads the shipped presets back on its own scale.
+
+**Fixed** - the preset browser (`n`) offered only the original library: the Keys and Brass categories, the twelve new sounds and the sixteen reworked basses were never loaded. On desktop the browser now lists them (the original sounds they do not replace stay, converted to the current scales); ARM keeps the original library.
+
 **Compendium icons and accented names** - on computers whose default text encoding is not UTF-8, the category icons and names such as Maurice André showed as odd letters. The data files are now always read as UTF-8.
 
 **Tambor help bar** (desktop only) - the second line of keys wrapped onto a third line in a 120-column terminal. The two fill keys now share one entry, `F/G: Fill/Play`.

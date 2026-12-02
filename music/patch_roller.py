@@ -40,11 +40,12 @@ def _echo(rng: random.Random, time: Tuple[float, float], feedback: Tuple[float, 
             "delay_mix": _lin(rng, *mix)}
 
 
-# amount is a sweep in octaves of the cutoff, 6 octaves at 1.0
+# amount is a sweep in octaves of the cutoff, 6 octaves at 1.0; the decay range is given as
+# a straight-line time and the curve takes about 2.7 times as long to sound as long
 def _filter_motion(rng: random.Random, amount: Tuple[float, float], attack: Tuple[float, float],
                    decay: Tuple[float, float], sustain: Tuple[float, float]) -> dict:
     return {"feg_amount": _lin(rng, *amount), "feg_attack": _log(rng, *attack),
-            "feg_decay": _log(rng, *decay), "feg_sustain": _lin(rng, *sustain),
+            "feg_decay": _log(rng, decay[0] * 2.7, decay[1] * 2.7), "feg_sustain": _lin(rng, *sustain),
             "feg_release": _log(rng, 0.6, 3.0)}
 
 
@@ -52,7 +53,7 @@ def _bass(rng: random.Random) -> dict:
     p = {"waveform": rng.choice(WAVEFORMS_RICH + ["sine"]), "octave": rng.choice([-2, -1, -1]),
          "voice_type": rng.choices(["mono", "poly"], [65, 35])[0],
          "cutoff": _log(rng, 250, 1100, 1), "resonance": _lin(rng, 0.15, 0.5),
-         "attack": _log(rng, 0.008, 0.02), "decay": _log(rng, 0.1, 0.4),
+         "attack": _log(rng, 0.008, 0.02), "decay": _log(rng, 0.27, 1.08),
          "sustain": _lin(rng, 0.4, 0.9), "release": _log(rng, 0.3, 0.8),
          "filter_drive": round(rng.choice([1.0, 1.0, 1.3, 1.6]), 1)}
     p.update(_filter_motion(rng, (0.2, 0.4), (0.008, 0.02), (0.1, 0.35), (0.0, 0.2)))
@@ -68,7 +69,7 @@ def _lead(rng: random.Random) -> dict:
     p = {"waveform": rng.choice(WAVEFORMS_RICH), "octave": rng.choice([0, 0, 1]),
          "voice_type": rng.choices(["mono", "unison", "poly"], [50, 30, 20])[0],
          "cutoff": _log(rng, 1800, 8000, 1), "resonance": _lin(rng, 0.15, 0.5),
-         "attack": _log(rng, 0.008, 0.03), "decay": _log(rng, 0.2, 0.6),
+         "attack": _log(rng, 0.008, 0.03), "decay": _log(rng, 0.54, 1.62),
          "sustain": _lin(rng, 0.6, 0.9), "release": _log(rng, 0.6, 1.5),
          "filter_drive": round(rng.choice([1.0, 1.3, 1.6]), 1)}
     p.update(_filter_motion(rng, (0.08, 0.25), (0.008, 0.05), (0.2, 0.6), (0.2, 0.6)))
@@ -87,7 +88,7 @@ def _pad(rng: random.Random) -> dict:
     p = {"waveform": rng.choice(WAVEFORMS_RICH[:2] + ["triangle"]), "octave": rng.choice([-1, 0, 0]),
          "voice_type": "poly",
          "cutoff": _log(rng, 500, 2500, 1), "resonance": _lin(rng, 0.1, 0.35),
-         "attack": _log(rng, 0.4, 1.6), "decay": _log(rng, 0.5, 1.5),
+         "attack": _log(rng, 0.4, 1.6), "decay": _log(rng, 1.35, 4.05),
          "sustain": _lin(rng, 0.7, 0.95), "release": _log(rng, 3.0, 6.0),
          "hpf_cutoff": _log(rng, 40, 200, 1)}
     p.update(_filter_motion(rng, (0.05, 0.2), (0.6, 1.5), (1.5, 3.0), (0.4, 0.7)))
@@ -104,7 +105,7 @@ def _pluck(rng: random.Random) -> dict:
     p = {"waveform": rng.choice(WAVEFORMS_RICH + ["triangle"]), "octave": rng.choice([0, 0, 1]),
          "voice_type": "poly",
          "cutoff": _log(rng, 900, 3500, 1), "resonance": _lin(rng, 0.2, 0.55),
-         "attack": 0.008, "decay": _log(rng, 0.12, 0.35), "sustain": _lin(rng, 0.0, 0.12),
+         "attack": 0.008, "decay": _log(rng, 0.32, 0.94), "sustain": _lin(rng, 0.0, 0.12),
          "release": _log(rng, 0.4, 1.0)}
     p.update(_filter_motion(rng, (0.25, 0.5), (0.008, 0.012), (0.1, 0.3), (0.0, 0.05)))
     if _chance(rng, 0.4):
@@ -119,7 +120,7 @@ def _pluck(rng: random.Random) -> dict:
 def _keys(rng: random.Random) -> dict:
     p = {"waveform": rng.choice(WAVEFORMS_SOFT), "octave": 0, "voice_type": "poly",
          "cutoff": _log(rng, 2500, 9000, 1), "resonance": _lin(rng, 0.05, 0.2),
-         "attack": _log(rng, 0.008, 0.02), "decay": _log(rng, 0.3, 0.9),
+         "attack": _log(rng, 0.008, 0.02), "decay": _log(rng, 0.81, 2.43),
          "sustain": _lin(rng, 0.5, 0.9), "release": _log(rng, 0.4, 1.5)}
     p.update(_filter_motion(rng, (0.05, 0.15), (0.008, 0.02), (0.2, 0.5), (0.3, 0.6)))
     if _chance(rng, 0.6):
@@ -135,7 +136,7 @@ def _keys(rng: random.Random) -> dict:
 def _brass(rng: random.Random) -> dict:
     p = {"waveform": "sawtooth", "octave": rng.choice([-1, 0, 0]), "voice_type": "poly",
          "cutoff": _log(rng, 700, 1800, 1), "resonance": _lin(rng, 0.15, 0.4),
-         "attack": _log(rng, 0.02, 0.09), "decay": _log(rng, 0.3, 0.7),
+         "attack": _log(rng, 0.02, 0.09), "decay": _log(rng, 0.81, 1.89),
          "sustain": _lin(rng, 0.7, 0.9), "release": _log(rng, 0.6, 1.5),
          "filter_drive": round(rng.choice([1.0, 1.3, 1.5]), 1)}
     p.update(_filter_motion(rng, (0.1, 0.25), (0.03, 0.12), (0.3, 0.6), (0.4, 0.6)))
@@ -149,7 +150,7 @@ def _bell(rng: random.Random) -> dict:
          "voice_type": "poly",
          "cutoff": _log(rng, 6000, 16000, 1), "resonance": _lin(rng, 0.0, 0.1),
          "hpf_cutoff": _log(rng, 100, 300, 1),
-         "attack": 0.008, "decay": _log(rng, 1.0, 2.5), "sustain": 0.0,
+         "attack": 0.008, "decay": _log(rng, 2.7, 6.75), "sustain": 0.0,
          "release": _log(rng, 3.0, 6.0)}
     p.update(_layer(rng, rng.choice(["sine", "triangle"]), rng.choice(BELL_PARTIALS), (0.25, 0.45)))
     p.update(_echo(rng, (0.3, 0.5), (0.3, 0.5), (0.15, 0.3)))
@@ -162,7 +163,7 @@ def _ambient(rng: random.Random) -> dict:
     p = {"waveform": rng.choice(["sine", "triangle", "sawtooth"]), "octave": rng.choice([-1, 0, 0, 1]),
          "voice_type": "poly",
          "cutoff": _log(rng, 600, 4000, 1), "resonance": _lin(rng, 0.1, 0.35),
-         "attack": _log(rng, 0.8, 2.0), "decay": _log(rng, 0.8, 2.0),
+         "attack": _log(rng, 0.8, 2.0), "decay": _log(rng, 2.16, 5.4),
          "sustain": _lin(rng, 0.8, 1.0), "release": _log(rng, 5.0, 10.0)}
     p.update(_filter_motion(rng, (0.05, 0.15), (0.8, 1.8), (1.5, 3.0), (0.5, 0.8)))
     p.update(_layer(rng, rng.choice(["sine", "triangle", "sawtooth"]),
