@@ -64,6 +64,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 **Fixed** - the Cutoff knob read about 1/3 octave high at low resonance: the filter was 6 dB down at the shown value, not 3 dB. Below resonance 0.1 the low-pass now has its -3 dB point at the shown cutoff (desktop; ARM and higher resonance, where the peak already sits on the cutoff, are unchanged). The built-in and electric piano presets and the factory library entries with low resonance have their stored cutoff lowered to match, so they sound as before; your own saved presets are left alone and will sound a little brighter.
 
+**Changed** - Random All rolls a whole, curated patch (desktop; ARM keeps its roll, the tine electric piano keeps its own). It picks an archetype (Bass, Lead, Pad, Pluck, Keys, Brass, Bell or Ambient), shows its name beside the dice, and draws every section for it: the second oscillator (detuned layers, octave stacks, inharmonic bell partials), chorus, delay, LFO, filter envelope and drive, as well as oscillator, filter and amp envelope. Nothing is left over from the previous sound.
+
 **Compendium icons and accented names** - on computers whose default text encoding is not UTF-8, the category icons and names such as Maurice André showed as odd letters. The data files are now always read as UTF-8.
 
 **Tambor help bar** (desktop only) - the second line of keys wrapped onto a third line in a 120-column terminal. The two fill keys now share one entry, `F/G: Fill/Play`.

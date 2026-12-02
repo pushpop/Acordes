@@ -82,9 +82,9 @@ def test_the_init_patch_and_randomize_turn_the_layer_off():
         mode.action_init_patch()
         assert mode.rank2_enabled is False
         await load(mode, pilot, "ep_mk1_mellow.json")
+        # A roll sets the layer itself, so none is left over from the preset before
         mode.action_randomize()
-        assert mode.rank2_enabled is False
-        assert engine_got(engine)["rank2_enabled"] is False
+        assert engine_got(engine)["rank2_enabled"] is mode.rank2_enabled
 
     on_screen(check, preset="ep_mk1_mellow.json")
 

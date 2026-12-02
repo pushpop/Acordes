@@ -18,6 +18,7 @@ from textual.containers import Horizontal, Vertical
 from textual.widget import Widget
 from textual.widgets import Label, Static
 
+from music.patch_roller import roll_patch
 from music.synth_engine import SynthEngine
 from music.tine_rules import TINE_FIXED, TINE_HPF_MAX
 from music.preset_manager import PresetManager, Preset, DEFAULT_PARAMS, PARAM_KEYS
@@ -450,6 +451,7 @@ class SynthMode(Widget):
         self._preset_index: int = -1
         self._dirty: bool = False
         self._suggested_preset_name: Optional[str] = None  # Suggested name after randomization
+        self._rolled_archetype: Optional[str] = None  # Archetype of the last roll, shown beside the dice
         self._randomized_just_now: bool = False  # Show "🎲 Randomized!" in preset bar temporarily
         self._last_notification_time: float = 0.0  # Debounce notifications: only show one per 150ms
 
@@ -3342,11 +3344,22 @@ class SynthMode(Widget):
         self._looper_clear_ts = time.time()
 
     def action_randomize(self):
-        """Roll the dice — generate musically useful random synth parameters."""
+        """Roll a curated patch: an archetype (bass, lead, pad ...) with every section drawn for it."""
         if self._tine_active():
+            self._rolled_archetype = None
             self._roll_tine()
             self._finish_randomize()
             return
+        if self._IS_ARM:
+            self._roll_classic()    # the ARM build keeps its original roll
+        else:
+            self._rolled_archetype, settings = roll_patch(random)
+            self._apply_params(settings, engine_push=False)
+        self._finish_randomize()
+
+    def _roll_classic(self) -> None:
+        """Random oscillator, filter and amp envelope; everything else stays as it was."""
+        self._rolled_archetype = None
         self.waveform = random.choice(["pure_sine", "sine", "square", "sawtooth", "triangle", "semicircle", "pointy"])
         self.octave = random.choices([-2, -1, 0, 1, 2], weights=[1, 2, 4, 2, 1])[0]
         self.amp_level = 0.95  # Always set to 95% (not randomized)
@@ -3373,7 +3386,6 @@ class SynthMode(Widget):
         # Randomize Filter EG amount only; timing params stay at defaults for musicality
         self.feg_amount = round(random.uniform(0.5, 1.0), 2)
         self.synth_engine.update_parameters(feg_amount=self.feg_amount)
-        self._finish_randomize()
 
     def _roll_tine(self) -> None:
         """Random settings for the electric piano, among the controls it leaves open."""
@@ -4105,7 +4117,8 @@ class SynthMode(Widget):
 
     def _fmt_preset_bar(self) -> str:
         total = self.preset_manager.count()
-        randomized_indicator = " [bold #d79b00]🎲 Randomized![/]" if self._randomized_just_now else ""
+        label = f"Randomized: {self._rolled_archetype}!" if self._rolled_archetype else "Randomized!"
+        randomized_indicator = f" [bold #d79b00]🎲 {label}[/]" if self._randomized_just_now else ""
 
         if self._current_preset and total:
             idx   = self._preset_index + 1
