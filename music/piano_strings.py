@@ -1,0 +1,181 @@
+# ABOUTME: Struck-string piano model for the PSTR wave: a few unison strings per note, a felt hammer that sets
+# ABOUTME: the spectrum from touch, partials that decay on their own clocks, a damper and a soundboard.
+import math
+from dataclasses import dataclass
+from typing import Dict, Optional, Tuple
+
+import numpy as np
+
+MAX_PARTIALS = 24
+_CONTROL_STEP = 32                 # samples between the points where the slow motion is worked out
+_NYQUIST_SHARE = 0.45
+_TARGET_RMS = 0.40                 # level of a note at its start, close to the other waves
+_FELT_FLOOR_HZ, _FELT_SPAN_HZ = 450.0, 9500.0
+_DAMPER_SECONDS = 0.35             # how fast the damper takes the second partial; the nth is (n-1) times faster
+_KNOCK_SECONDS = 0.08
+
+# Inharmonicity coefficient B by MIDI note, from measurements of a grand piano
+_B_MIDI = np.array([21, 36, 48, 60, 72, 84, 96, 108], dtype=np.float64)
+_B_VALUES = np.array([2e-4, 3e-4, 8e-4, 1e-3, 3e-3, 8e-3, 1.5e-2, 2.5e-2])
+# Seconds the fundamental takes to fall 60 dB when the key is held
+_RING_MIDI = _B_MIDI
+_RING_SECONDS = np.array([48.0, 32.0, 22.0, 14.0, 8.0, 4.5, 2.2, 1.1])
+# Where along the string the hammer lands, as a fraction of its length
+_STRIKE_MIDI = np.array([21.0, 60.0, 108.0])
+_STRIKE_POINT = np.array([0.125, 0.115, 0.085])
+_KNOCK_MIDI = np.array([21.0, 60.0, 108.0])
+_KNOCK_HZ = np.array([55.0, 95.0, 150.0])
+_KNOCK_SCALE = np.array([1.0, 0.8, 0.45])
+_UNISON_CENTS = {1: (0.0,), 2: (-0.5, 0.6), 3: (-0.7, 0.0, 0.8)}
+_FAST_SHARE = {1: 0.0, 2: 0.3, 3: 0.4}
+_FAST_RING_RATIO = 0.15            # the prompt sound fades in this share of the long ring
+
+_weights: Dict[Tuple[int, int], np.ndarray] = {}
+
+
+@dataclass(frozen=True)
+class StringStrike:
+    """What one blow of the hammer set going."""
+    freq_scale: np.ndarray       # partial frequencies, as multiples of the fundamental
+    amps: np.ndarray             # strength of each partial at the start
+    fast_tau: np.ndarray         # seconds (time constants) of the prompt and the long ring
+    slow_tau: np.ndarray
+    fast_share: np.ndarray       # how much of each partial is the prompt sound
+    string_cents: np.ndarray     # tuning of each unison string against the note
+    string_weights: np.ndarray
+    string_phase: np.ndarray     # (strings, partials) where each string's partial starts
+    start_phase: np.ndarray      # where each partial's oscillator starts: a struck string leaves its rest point
+    strike_point: float
+    pan: float                   # 0 left, 1 right: bass to the left, treble to the right
+
+
+def string_count(note: int) -> int:
+    """Strings struck together: one wound string in the deep bass, two below, three above."""
+    return 1 if note < 30 else (2 if note < 46 else 3)
+
+
+def body_gain(frequencies: np.ndarray) -> np.ndarray:
+    """The soundboard: little below the lowest strings' reach, a few broad resonances, a soft top."""
+    f = np.maximum(np.asarray(frequencies, dtype=np.float64), 1.0)
+    thin = 1.0 / np.sqrt(1.0 + (80.0 / f) ** 4)
+    octaves = np.log2(f)
+    bumps = (1.0 + 0.35 * np.exp(-((octaves - math.log2(300.0)) ** 2) / (2 * 0.6 ** 2))
+             + 0.25 * np.exp(-((octaves - math.log2(1200.0)) ** 2) / (2 * 0.5 ** 2))
+             + 0.15 * np.exp(-((octaves - math.log2(3100.0)) ** 2) / (2 * 0.4 ** 2)))
+    soft_top = 1.0 / np.sqrt(1.0 + (f / 9000.0) ** 2)
+    return thin * bumps * soft_top
+
+
+def strike_model(note: int, velocity: float, frequency: float, partial_decay: float,
+                 sample_rate: int, rng: np.random.Generator, variation: float = 1.0) -> StringStrike:
+    """Work out one strike: strings, spectrum from the touch, and how each partial rings."""
+    velocity = float(np.clip(velocity, 0.0, 1.0))
+    strings = string_count(note)
+    jitter = lambda spread: 1.0 + spread * variation * rng.uniform(-1.0, 1.0)
+
+    # Inharmonic partials below Nyquist
+    stiffness = float(np.interp(note, _B_MIDI, _B_VALUES))
+    n = np.arange(1, MAX_PARTIALS + 1, dtype=np.float64)
+    scale = n * np.sqrt(1.0 + stiffness * n * n)
+    count = int(np.count_nonzero(frequency * scale < _NYQUIST_SHARE * sample_rate))
+    count = max(1, count)
+    n, scale = n[:count], scale[:count]
+    hz = frequency * scale
+
+    # Spectrum: the hammer's place on the string, the felt (softer playing is duller), the soundboard
+    point = float(np.interp(note, _STRIKE_MIDI, _STRIKE_POINT)) * jitter(0.06)
+    felt_hz = _FELT_FLOOR_HZ + _FELT_SPAN_HZ * velocity ** 1.8
+    amps = (np.abs(np.sin(math.pi * n * point)) / n ** 0.6
+            / (1.0 + (hz / felt_hz) ** 2) ** 1.2 * body_gain(hz))
+    amps = amps * np.exp(0.12 * variation * rng.uniform(-1.0, 1.0, count))
+    # A soft key is not only duller but quieter, about 10 dB under a hard one
+    touch = 0.2 + 0.8 * velocity ** 1.4
+    amps *= touch * _TARGET_RMS * math.sqrt(2.0) / math.sqrt(float(np.sum(amps ** 2)) + 1e-12)
+    keep = amps >= 0.004 * amps.max()
+    last = int(np.nonzero(keep)[0][-1]) + 1
+    n, scale, amps = n[:last], scale[:last], amps[:last]
+
+    # Ring: lower partials last longer, the Partial Decay control sets how much longer
+    ring = float(np.interp(note, _RING_MIDI, _RING_SECONDS)) * jitter(0.08)
+    slope = 0.3 + 0.9 * float(np.clip(partial_decay, 0.0, 1.0))
+    slow_ring = np.maximum(ring / n ** slope, 0.06)
+    slow_tau = slow_ring / math.log(1000.0)
+    fast_tau = slow_tau * _FAST_RING_RATIO
+    fast_share = np.full(last, _FAST_SHARE[strings])
+
+    # Unison strings are never quite in tune, and start nearly together
+    cents = np.array(_UNISON_CENTS[strings]) + 0.8 * variation * rng.normal(size=strings) * (strings > 1)
+    weights = (1.0 + 0.15 * variation * rng.uniform(-1.0, 1.0, strings)) / math.sqrt(strings)
+    phase = 1.2 * variation * rng.uniform(-1.0, 1.0, (strings, last))
+    pan = 0.5 + 0.22 * float(np.clip((note - 60) / 36.0, -1.0, 1.0))
+    start = -0.5 * math.pi + 1.0 * variation * rng.uniform(-1.0, 1.0, last)
+    return StringStrike(scale, amps, fast_tau, slow_tau, fast_share, cents, weights, phase, start, point, pan)
+
+
+def hammer_knock(note: int, velocity: float, sample_rate: int, rng: np.random.Generator,
+                 variation: float = 1.0) -> np.ndarray:
+    """The felt landing on the strings and the key reaching its bed: a low thump and a dull burst."""
+    velocity = float(np.clip(velocity, 0.0, 1.0))
+    t = np.arange(int(_KNOCK_SECONDS * sample_rate)) / sample_rate
+    hz = float(np.interp(note, _KNOCK_MIDI, _KNOCK_HZ)) * (1.0 + 0.1 * variation * rng.uniform(-1, 1))
+    thump = np.sin(2.0 * math.pi * hz * t) * np.exp(-t / 0.012)
+    cutoff = 700.0 + 2500.0 * velocity ** 2
+    kernel = np.exp(-2.0 * math.pi * cutoff * np.arange(64) / sample_rate)
+    noise = np.convolve(rng.standard_normal(len(t) + 63), kernel, mode="valid")[:len(t)]
+    noise = noise / (np.abs(noise).max() + 1e-9) * np.exp(-t / 0.005)
+    sound = thump + 0.8 * noise
+    sound *= 1.0 - np.exp(-t / 0.0015)                          # starts from silence
+    sound *= np.linspace(1.0, 0.0, len(t)) ** 0.25              # and ends there
+    loudest = ((0.02 + 0.30 * velocity ** 2.2) * float(np.interp(note, _KNOCK_MIDI, _KNOCK_SCALE))
+               * (1.0 + 0.15 * variation * rng.uniform(-1, 1)))
+    return (sound * loudest / (np.abs(sound).max() + 1e-9)).astype(np.float32)
+
+
+def _interpolation(frame_count: int) -> np.ndarray:
+    """Weights that spread values worked out every few samples over the whole buffer."""
+    nodes = -(-frame_count // _CONTROL_STEP) + 1
+    key = (frame_count, nodes)
+    if key not in _weights:
+        position = np.arange(frame_count) / _CONTROL_STEP
+        low = np.floor(position).astype(int)
+        fraction = position - low
+        table = np.zeros((frame_count, nodes))
+        table[np.arange(frame_count), low] = 1.0 - fraction
+        table[np.arange(frame_count), np.minimum(low + 1, nodes - 1)] += fraction
+        _weights[key] = table
+    return _weights[key]
+
+
+def render_strings(model: StringStrike, frequency: float, age: float, frame_count: int,
+                   sample_rate: int, phases: np.ndarray,
+                   since_release: Optional[float] = None) -> Tuple[np.ndarray, np.ndarray]:
+    """One buffer of the note, `age` seconds after the strike, and the phases to carry on from.
+
+    Each partial is one oscillator. How loud it is (its two-stage ring) and how the unison
+    strings beat against each other change slowly, so they are worked out every few samples
+    and spread over the buffer. After the key is let go (`since_release` seconds ago) the
+    damper takes the higher partials first.
+    """
+    count = len(model.amps)
+    nodes = -(-frame_count // _CONTROL_STEP) + 1
+    local = np.arange(nodes) * _CONTROL_STEP / sample_rate
+    t = age + local
+    ring = (model.fast_share[:, None] * np.exp(-t / model.fast_tau[:, None])
+            + (1.0 - model.fast_share)[:, None] * np.exp(-t / model.slow_tau[:, None]))
+    hz = frequency * model.freq_scale
+    apart = hz[None, :] * (2.0 ** (model.string_cents / 1200.0) - 1.0)[:, None]          # (strings, partials)
+    angle = 2.0 * math.pi * apart[:, :, None] * t[None, None, :] + model.string_phase[:, :, None]
+    beating = (model.string_weights[:, None, None] * np.exp(1j * angle)).sum(axis=0)
+    gain = ring * beating * model.amps[:, None]
+    if since_release is not None:
+        harmonic = np.arange(count)[:, None]
+        gain = gain * np.exp(-(since_release + local)[None, :] * harmonic / _DAMPER_SECONDS)
+
+    weights = _interpolation(frame_count)
+    gain_real, gain_imag = gain.real @ weights.T, gain.imag @ weights.T
+    increments = 2.0 * math.pi * hz / sample_rate
+    turn = phases[:count, None] + increments[:, None] * np.arange(frame_count)[None, :]
+    signal = (gain_real * np.cos(turn) - gain_imag * np.sin(turn)).sum(axis=0)
+    ahead = phases.copy()
+    ahead[:count] = np.mod(phases[:count] + increments * frame_count, 2.0 * math.pi)
+    return signal.astype(np.float32), ahead

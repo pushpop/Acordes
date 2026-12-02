@@ -135,7 +135,8 @@ def test_notes_held_only_by_the_pedal_are_taken_before_keys_that_are_down():
     assert keys[-1] in sounding(engine)
 
 
-@pytest.mark.parametrize("waveform", ["sawtooth", "piano_string"])
+# The desktop piano string rings and fades on its own; its pedal is covered in test_piano_string_wave.py
+@pytest.mark.parametrize("waveform", ["sawtooth"])
 def test_other_waveforms_hold_their_sustain_level(waveform):
     engine = make_engine(waveform=waveform, sustain=0.7, release=0.1)
     engine.sustain_pedal_change(True)

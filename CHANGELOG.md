@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.12.6] - 2026-11-24 - Click-Free Legato, ZDF Filter & 64 Voices
 
+### Changed
+
+**PSTR wave is a struck-string piano** (desktop only) - ARM keeps the original PSTR. Up to 24 inharmonic partials, 1 to 3 beating strings per note, felt hammer (harder key is brighter and louder, strike-point notch), each partial rings on its own clock so a held note fades by itself, hammer knock, soundboard, bass-left/treble-right pan, damper takes the highs first. PT is unchanged.
+
 ### Fixed
 
 **Tambor per-pattern settings and drum editor** (desktop only) - ARM keeps the previous behaviour:

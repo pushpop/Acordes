@@ -9,6 +9,7 @@ import numpy as np
 from music.drum_clock import DrumClock
 from music.drum_kit import DrumKit
 from music.sample_player import SamplePlayer, shape_sample
+from music.piano_strings import MAX_PARTIALS, StringStrike, hammer_knock, render_strings, strike_model
 from music.tine_beam import tine_geometry
 from music.tine_rules import TINE_FIXED, TINE_HPF_MAX
 import threading
@@ -246,6 +247,9 @@ class Voice:
         # The hammer knock being played out, and how much of it has sounded
         self.tine_knock: Optional[np.ndarray] = None
         self.tine_knock_pos = 0
+        # The "piano_string" wave keeps its struck-string model in tine_shape, its age in
+        # tine_time and its hammer knock in tine_knock; these are where its partials stand
+        self.string_phases: np.ndarray = np.zeros(MAX_PARTIALS)
 
         # Ladder filter states — 4 integrator stages per rank
         self.filter_state_ladder1: list = [0.0, 0.0, 0.0, 0.0]  # rank 1
@@ -542,6 +546,7 @@ class Voice:
         self.tine_offset = None
         self.tine_knock = None
         self.tine_knock_pos = 0
+        self.string_phases[:] = 0.0
         self.sustained = False
         self.source = "keys"
         self.onset_samples = 0
@@ -2406,6 +2411,39 @@ class SynthEngine:
 
         return signal.astype(np.float32)
 
+    def _generate_struck_strings(self, voice, frequency: float, frame_count: int) -> np.ndarray:
+        """One buffer of the piano: unison strings struck by a felt hammer (see piano_strings).
+
+        The note rings and fades by itself, higher partials first; the amp envelope
+        shapes it on top. Letting go brings the damper down on the higher partials.
+        """
+        note = voice.midi_note if voice.midi_note is not None else 60
+        velocity = float(np.clip(voice.velocity_target, 0.0, 1.0))
+        if (voice.tine_time == 0.0 or not isinstance(voice.tine_shape, StringStrike)):
+            model = strike_model(int(note), velocity, frequency, self.partial_decay_current,
+                                 self.sample_rate, self._tine_rng, self._tine_variation)
+            voice.tine_shape = model
+            voice.string_phases[:] = 0.0
+            voice.string_phases[:len(model.start_phase)] = model.start_phase
+            knock = hammer_knock(int(note), velocity, self.sample_rate, self._tine_rng, self._tine_variation)
+            if voice.tine_knock is not None:
+                rest = voice.tine_knock[voice.tine_knock_pos:]
+                knock = knock.copy()
+                knock[:len(rest)] += rest[:len(knock)]
+            voice.tine_knock, voice.tine_knock_pos = knock, 0
+        model = voice.tine_shape
+        since = voice.envelope_time if voice.is_releasing else None
+        signal, voice.string_phases = render_strings(
+            model, frequency, voice.tine_time, frame_count, self.sample_rate, voice.string_phases, since)
+        voice.tine_time += frame_count / self.sample_rate
+        if voice.tine_knock is not None:
+            part = voice.tine_knock[voice.tine_knock_pos:voice.tine_knock_pos + frame_count]
+            signal[:len(part)] += part
+            voice.tine_knock_pos += frame_count
+            if voice.tine_knock_pos >= len(voice.tine_knock):
+                voice.tine_knock = None
+        return signal
+
     # ── Electric piano (tine) synthesis ─────────────────────────────────────
     def _generate_tine(self, voice, frequency: float, frame_count: int,
                        brightness_fade: float) -> np.ndarray:
@@ -4240,6 +4278,7 @@ class SynthEngine:
                         ghost_slot.tine_shape = best_v.tine_shape
                         ghost_slot.tine_damped = best_v.tine_damped
                         ghost_slot.tine_knock = best_v.tine_knock
+                        ghost_slot.string_phases[:] = best_v.string_phases
                         ghost_slot.tine_knock_pos = best_v.tine_knock_pos
                         ghost_slot.drum_env = best_v.drum_env
                         ghost_slot.drum_sound = best_v.drum_sound
@@ -5006,11 +5045,15 @@ class SynthEngine:
                         # band-limited (all f_n < Nyquist by construction), so the
                         # 4× FIR oversampling stage is unnecessary and is skipped.
                         # _generate_piano_string updates voice.partial_phases in place.
-                        s1 = self._generate_piano_string(
-                            v, frame_count, self.partial_decay_current)
-                        # Keep v.phase in sync so any crossfade / transition logic
-                        # that reads it doesn't see a stale value.
-                        v.phase = float(v.partial_phases[0])
+                        if self._IS_ARM:
+                            s1 = self._generate_piano_string(
+                                v, frame_count, self.partial_decay_current)
+                            v.phase = float(v.partial_phases[0])
+                        else:
+                            s1 = self._generate_struck_strings(v, f1, frame_count)
+                            v.phase = float(v.string_phases[0])
+                        # (v.phase is kept in sync so any crossfade / transition logic
+                        # that reads it doesn't see a stale value.)
                     elif self.waveform == "tine":
                         # Its harmonics are limited by construction, so it is made at the
                         # output rate; the factor is for the sine sub-oscillator below
@@ -5328,7 +5371,11 @@ class SynthEngine:
                         # whether 2 or 8 voices are stacked.
                         mix_scale = 1.0 / math.sqrt(self._unison_count)
                     else:
-                        ang = v.pan * np.pi / 2
+                        pan = v.pan
+                        if (self.waveform == "piano_string" and not self._IS_ARM
+                                and isinstance(v.tine_shape, StringStrike)):
+                            pan = v.tine_shape.pan          # a piano: bass to the left, treble to the right
+                        ang = pan * np.pi / 2
                         mix_scale = 1.0
                     if is_drum:
                         mix_scale *= drum_gain
