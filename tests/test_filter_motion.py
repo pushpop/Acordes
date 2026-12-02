@@ -49,21 +49,21 @@ def resting(**settings):
 
 def test_a_fast_filter_envelope_reaches_its_peak():
     marks = cutoffs_over_time(**ACID)
-    peak = (300.0 + 0.35 * 8000.0) * resting(**ACID)
+    peak = 300.0 * 2 ** (0.35 * 6.0) * resting(**ACID)       # the amount is octaves
     assert max(c for t, c in marks if t < 0.02) > 0.9 * peak
 
 
 @pytest.mark.parametrize("t", [0.04, 0.08, 0.12])
 def test_the_filter_follows_the_envelope_decay(t):
     marks = cutoffs_over_time(**ACID)
-    ideal = (300.0 + 2800.0 * (1.0 - (t - 0.003) / 0.18)) * resting(**ACID)
+    ideal = 300.0 * 2 ** (2.1 * (1.0 - (t - 0.003) / 0.18)) * resting(**ACID)
     assert at(marks, t) == pytest.approx(ideal, rel=0.08)
 
 
 def test_a_slow_filter_attack_is_followed_too():
     slow = {**ACID, "feg_attack": 0.1, "feg_decay": 1.0, "feg_sustain": 1.0}
     marks = cutoffs_over_time(**slow)
-    assert at(marks, 0.05) == pytest.approx((300.0 + 2800.0 * 0.5) * resting(**slow), rel=0.08)
+    assert at(marks, 0.05) == pytest.approx(300.0 * 2 ** (2.1 * 0.5) * resting(**slow), rel=0.08)
 
 
 def test_an_lfo_on_the_filter_moves_smoothly():

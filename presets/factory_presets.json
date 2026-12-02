@@ -955,7 +955,7 @@
           "feg_decay": 0.25,
           "feg_sustain": 0.15,
           "feg_release": 0.1,
-          "feg_amount": 0.18
+          "feg_amount": 0.358
         },
         {
           "id": "bass_18",
@@ -1011,7 +1011,7 @@
           "feg_decay": 0.18,
           "feg_sustain": 0.0,
           "feg_release": 0.05,
-          "feg_amount": 0.35
+          "feg_amount": 0.562
         },
         {
           "id": "bass_19",
@@ -1129,7 +1129,7 @@
           "feg_decay": 0.12,
           "feg_sustain": 0.0,
           "feg_release": 0.05,
-          "feg_amount": 0.3
+          "feg_amount": 0.204
         }
       ]
     },
@@ -1365,7 +1365,7 @@
           "feg_decay": 0.45,
           "feg_sustain": 0.35,
           "feg_release": 0.25,
-          "feg_amount": 0.32
+          "feg_amount": 0.262
         }
       ]
     },
@@ -1427,7 +1427,7 @@
           "feg_decay": 1.6,
           "feg_sustain": 0.45,
           "feg_release": 1.2,
-          "feg_amount": 0.22
+          "feg_amount": 0.28
         },
         {
           "id": "pads_02",
@@ -1607,7 +1607,7 @@
           "feg_decay": 0.25,
           "feg_sustain": 0.1,
           "feg_release": 0.2,
-          "feg_amount": 0.15
+          "feg_amount": 0.141
         }
       ]
     }

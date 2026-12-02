@@ -886,7 +886,8 @@ class SynthEngine:
         self.feg_amount_target   = 0.0
         self.feg_amount_current  = 0.0
         self.feg_amount_smoothing = 0.88  # ~40 ms at 1024/48kHz
-        self._FEG_MAX_SWEEP_HZ = 8000.0  # maximum cutoff shift at amount=±1.0
+        self._FEG_MAX_SWEEP_HZ = 8000.0  # ARM: maximum cutoff shift at amount=±1.0
+        self._FEG_MAX_OCTAVES = 6.0      # desktop: maximum cutoff sweep at amount=±1.0
 
         # ── Piano string synthesis parameters ────────────────────────────────
         # partial_decay controls how fast higher harmonics decay relative to the
@@ -3012,12 +3013,12 @@ class SynthEngine:
         # Desktop: the cutoff of each filter step, where the envelope or LFO moves it
         steps = None
         if motion is not None and not self._IS_ARM:
-            feg_hz, lfo = motion
-            if feg_hz is not None or lfo is not None:
+            feg_octaves, lfo = motion
+            if feg_octaves is not None or lfo is not None:
                 base = voice.smooth_fl_lpf
                 targets = np.full(-(-len(samples) // self._FILTER_STEP), base)
-                if feg_hz is not None:
-                    targets = targets + feg_hz * track_mult
+                if feg_octaves is not None:
+                    targets = targets * 2.0 ** feg_octaves
                 if lfo is not None:
                     targets = targets * lfo
                 targets = np.clip(targets * varicap, 20.0, 20000.0)
@@ -3140,8 +3141,10 @@ class SynthEngine:
                                 np.where(times < atk + dcy, decay, sus)), 0.0, 1.0)
 
     def _feg_curve(self, voice: Voice, frame_count: int, steps: int) -> Optional[np.ndarray]:
-        """The filter envelope's cutoff offset (Hz) in the middle of each filter step.
+        """The filter envelope's cutoff offset, in octaves, in the middle of each filter step.
 
+        An octave sweep opens a low cutoff and a high one by the same musical amount;
+        a sweep in Hz would be huge on a low cutoff and barely audible on a high one.
         None when the envelope is off. Advances the voice's envelope clock.
         """
         if self.feg_amount_current == 0.0 and self.feg_amount_target == 0.0:
@@ -3149,7 +3152,7 @@ class SynthEngine:
         dt = frame_count / self.sample_rate
         times = voice.feg_time + (np.arange(steps) + 0.5) * (dt / steps)
         voice.feg_time += dt
-        return self.feg_amount_current * self._FEG_MAX_SWEEP_HZ * self._feg_levels_at(voice, times)
+        return self.feg_amount_current * self._FEG_MAX_OCTAVES * self._feg_levels_at(voice, times)
 
     def _compute_feg_value(self, voice: Voice, num_samples: int) -> float:
         """Compute the Filter EG scalar (0.0–1.0) for the current buffer.

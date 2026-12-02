@@ -51,7 +51,7 @@ def test_rolls_use_the_second_oscillator_chorus_delay_and_lfo():
     assert any(s["chorus_mix"] > 0 for s in every)
     assert any(s["delay_mix"] > 0 for s in every)
     assert any(s["lfo_depth"] > 0 for s in every)
-    assert any(s["feg_amount"] > 0.3 for s in every)
+    assert any(s["feg_amount"] > 0.15 for s in every)
 
 
 def test_a_roll_leaves_nothing_from_the_sound_before():

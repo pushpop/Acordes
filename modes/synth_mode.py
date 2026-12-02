@@ -3529,7 +3529,9 @@ class SynthMode(Widget):
                 self.synth_engine.update_parameters(feg_release=self.feg_release)
                 if self.feg_release_display: self.feg_release_display.update(self._fmt_time(self.feg_release))
             elif label == "Amount":
-                self.feg_amount = round(random.uniform(0.5, 1.0), 2)
+                # Desktop amounts are octaves of sweep (6 at full), ARM keeps its Hz scale
+                low, high = (0.5, 1.0) if self._IS_ARM else (0.1, 0.4)
+                self.feg_amount = round(random.uniform(low, high), 2)
                 self.synth_engine.update_parameters(feg_amount=self.feg_amount)
                 if self.feg_amount_display: self.feg_amount_display.update(self._fmt_feg_amount())
             self._mark_dirty(); self._autosave_state()

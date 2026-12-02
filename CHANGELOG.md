@@ -66,6 +66,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 **Changed** - Random All rolls a whole, curated patch (desktop; ARM keeps its roll, the tine electric piano keeps its own). It picks an archetype (Bass, Lead, Pad, Pluck, Keys, Brass, Bell or Ambient), shows its name beside the dice, and draws every section for it: the second oscillator (detuned layers, octave stacks, inharmonic bell partials), chorus, delay, LFO, filter envelope and drive, as well as oscillator, filter and amp envelope. Nothing is left over from the previous sound.
 
+**Changed** - the filter EG Amount is now a sweep in octaves of the cutoff (6 octaves at 100%) on desktop. It used to add up to 8000 Hz, so the same Amount was a 5 octave sweep on a low cutoff and a barely audible one on a high cutoff. Built-in, electric piano and factory library presets that use the filter EG have their Amount converted so they sweep to the same place as before; your own saved presets keep their Amount and will sweep differently (more on low cutoffs, less on high ones). ARM keeps the Hz scale.
+
 **Compendium icons and accented names** - on computers whose default text encoding is not UTF-8, the category icons and names such as Maurice André showed as odd letters. The data files are now always read as UTF-8.
 
 **Tambor help bar** (desktop only) - the second line of keys wrapped onto a third line in a 120-column terminal. The two fill keys now share one entry, `F/G: Fill/Play`.
