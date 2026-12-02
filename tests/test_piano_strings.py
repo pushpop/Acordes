@@ -328,3 +328,34 @@ def test_a_thick_string_struck_hard_adds_longitudinal_partials():
     assert share(soft) < share(hard) * 0.6
     assert len(hard.amps) <= MAX_PARTIALS
     assert np.all(hard.slow_tau[first:] < hard.slow_tau[0])
+
+
+# ── Longitudinal partials: the string stretching along its length ─
+
+def longitudinal(model):
+    first = len(model.amps) - model.phantoms - model.longitudinal
+    return slice(first, first + model.longitudinal)
+
+
+def test_a_bass_string_struck_hard_sounds_its_longitudinal_series():
+    model = strike(note=36, velocity=1.0)
+    assert model.longitudinal >= 2
+    series = model.freq_scale[longitudinal(model)]
+    assert 11.0 < series[0] < 17.0                      # about 14 times the note, as measured on a grand
+    assert np.allclose(series / series[0], np.arange(1, len(series) + 1))     # a plain harmonic series
+    assert len(model.amps) <= MAX_PARTIALS
+
+
+def test_longitudinal_partials_grow_with_the_square_of_the_blow_and_belong_to_the_bass():
+    share = lambda m: float((m.amps[longitudinal(m)] ** 2).sum() / (m.amps ** 2).sum())
+    assert share(strike(note=36, velocity=0.4)) < 0.2 * share(strike(note=36, velocity=1.0))
+    assert strike(note=84, velocity=1.0).longitudinal == 0
+
+
+def test_the_longitudinal_wave_arrives_first_and_dies_sooner():
+    # It travels ten to twenty times faster than the sideways wave: the "precursor" of a bass note
+    model = strike(note=36, velocity=1.0)
+    part = longitudinal(model)
+    assert np.all(model.rise_tau[part] < 0.002)
+    assert np.all(model.rise_tau[part] < 0.1 * model.rise_tau[0])
+    assert np.all(model.slow_tau[part] < 0.5 * model.slow_tau[0])

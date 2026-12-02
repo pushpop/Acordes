@@ -27,6 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 **PSTR pitch glide across the keyboard** (desktop only) - a hard blow starts a string up to about 9 cents sharp (a little less up the keyboard) and the pitch falls back over about a second as the swing dies, as measured on a grand. It grows with the square of velocity, so soft playing stays in tune.
 
+**PSTR longitudinal partials** (desktop only) - a bass string struck hard also sounds its longitudinal series (a plain harmonic series about 14 times above the note, as measured on a grand), which arrives first as the metallic precursor of the attack and dies sooner than the note. It grows with the square of velocity and fades out above the low middle.
+
 ### Fixed
 
 **Tambor per-pattern settings and drum editor** (desktop only) - ARM keeps the previous behaviour:
