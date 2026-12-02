@@ -39,7 +39,10 @@ _ROUND_HZ = np.array([14000.0, 9500.0, 7500.0])
 _WOOD_HZ = np.array([350.0, 600.0, 1000.0])       # the soundboard's knock, by MIDI note 21, 60, 108
 _WOOD_SCALE = np.array([0.3, 0.6, 1.0])
 _UNISON_CENTS = {1: (0.0,), 2: (-0.5, 0.6), 3: (-0.7, 0.0, 0.8)}
-_FAST_SHARE = {1: 0.0, 2: 0.15, 3: 0.2}
+_FAST_SHARE = {1: 0.0, 2: 0.22, 3: 0.3}
+_POLARISATION_SHARE = 0.12
+_POLARISATION_RING_RATIO = 3.0       # the other polarisation rings this many times longer
+_POLARISATION_CENTS = 0.45
 _FAST_RING_RATIO = 0.15            # the prompt sound fades in this share of the long ring
 
 _weights: Dict[Tuple[int, int], np.ndarray] = {}
@@ -52,7 +55,10 @@ class StringStrike:
     amps: np.ndarray             # strength of each partial at the start
     fast_tau: np.ndarray         # seconds (time constants) of the prompt and the long ring
     slow_tau: np.ndarray
-    fast_share: np.ndarray       # how much of each partial is the prompt sound
+    fast_share: np.ndarray       # how much of each partial is the prompt sound (the strings moving together)
+    pol_share: float             # how much is the strings' other polarisation, which couples to the board weakly
+    pol_tau: np.ndarray          # and so rings much longer
+    pol_phase: np.ndarray
     string_cents: np.ndarray     # tuning of each unison string against the note
     string_weights: np.ndarray
     string_phase: np.ndarray     # (strings, partials) where each string's partial starts
@@ -126,6 +132,8 @@ def strike_model(note: int, velocity: float, frequency: float, partial_decay: fl
     slow_ring = np.maximum(ring / n ** slope, 0.06)
     slow_tau = slow_ring / math.log(1000.0)
     fast_tau = slow_tau * _FAST_RING_RATIO
+    pol_tau = slow_tau * _POLARISATION_RING_RATIO
+    pol_phase = 2.0 * math.pi * rng.uniform(0.0, 1.0, last) * variation
     fast_share = np.full(last, _FAST_SHARE[strings])
 
     # Unison strings are never quite in tune, and start nearly together
@@ -137,7 +145,8 @@ def strike_model(note: int, velocity: float, frequency: float, partial_decay: fl
     rise = float(np.interp(note, _RISE_MIDI, _RISE_SECONDS)) * (1.3 - 0.8 * velocity)
     rise_tau = rise / n ** 0.7
     glide = _GLIDE_MAX * thick * velocity ** 2
-    return StringStrike(scale, amps, fast_tau, slow_tau, fast_share, cents, weights, phase, start, rise_tau,
+    return StringStrike(scale, amps, fast_tau, slow_tau, fast_share, _POLARISATION_SHARE, pol_tau, pol_phase,
+                        cents, weights, phase, start, rise_tau,
                         glide, _GLIDE_SECONDS, point, pan)
 
 
@@ -193,14 +202,18 @@ def render_strings(model: StringStrike, frequency: float, age: float, frame_coun
     nodes = -(-frame_count // _CONTROL_STEP) + 1
     local = np.arange(nodes) * _CONTROL_STEP / sample_rate
     t = age + local
-    ring = (model.fast_share[:, None] * np.exp(-t / model.fast_tau[:, None])
-            + (1.0 - model.fast_share)[:, None] * np.exp(-t / model.slow_tau[:, None]))
-    ring = ring * (1.0 - np.exp(-t / model.rise_tau[:, None]))
     hz = frequency * model.freq_scale
     apart = hz[None, :] * (2.0 ** (model.string_cents / 1200.0) - 1.0)[:, None]          # (strings, partials)
     angle = 2.0 * math.pi * apart[:, :, None] * t[None, None, :] + model.string_phase[:, :, None]
     beating = (model.string_weights[:, None, None] * np.exp(1j * angle)).sum(axis=0)
-    gain = ring * beating * model.amps[:, None]
+    # The strings moving together lose their energy to the board fast and do not beat; what is left
+    # is the strings pulling against each other, which beat, and the other polarisation, which lasts
+    other = (hz * (2.0 ** (_POLARISATION_CENTS / 1200.0) - 1.0))[:, None]
+    polarised = np.exp(1j * (2.0 * math.pi * other * t[None, :] + model.pol_phase[:, None]))
+    prompt = model.fast_share[:, None] * np.exp(-t / model.fast_tau[:, None])
+    after = ((1.0 - model.fast_share - model.pol_share)[:, None] * np.exp(-t / model.slow_tau[:, None]) * beating
+             + model.pol_share * np.exp(-t / model.pol_tau[:, None]) * polarised)
+    gain = (prompt + after) * (1.0 - np.exp(-t / model.rise_tau[:, None])) * model.amps[:, None]
     if since_release is not None:
         harmonic = np.arange(count)[:, None]
         gain = gain * np.exp(-(since_release + local)[None, :] * harmonic / _DAMPER_SECONDS)

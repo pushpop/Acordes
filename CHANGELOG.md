@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 **PSTR stereo spread and rounder treble** (desktop only) - each piano note is spread across the stereo field with an all-pass copy, the highest partials are rounded off and the hammer knock has a wooden soundboard burst.
 
+**PSTR coupled strings** (desktop only) - the prompt sound is the strings moving together (fast, no beating), the aftersound is the strings pulling against each other (long, beating), plus a second string polarisation that rings longer.
+
 ### Fixed
 
 **Tambor per-pattern settings and drum editor** (desktop only) - ARM keeps the previous behaviour:

@@ -247,3 +247,33 @@ def test_the_treble_hammer_knock_has_a_wooden_body():
     power = np.abs(np.fft.rfft(knock, 4096)) ** 2
     freqs = np.fft.rfftfreq(4096, 1 / RATE)
     assert power[(freqs > 300) & (freqs < 1500)].sum() / power.sum() > 0.02
+
+
+# ── Coupled strings: a loud prompt sound, a soft long aftersound ─
+
+def test_each_string_has_a_second_polarisation_that_rings_longer():
+    model = strike(note=60)
+    assert model.pol_share > 0.0
+    assert np.all(model.pol_tau > 2.0 * model.slow_tau)
+
+
+def test_the_prompt_sound_does_not_beat_but_the_aftersound_does():
+    audio = play(strike(note=60), seconds=3.0)
+    f = frequency(60)
+    block = RATE // 20
+    t = np.arange(len(audio)) / RATE
+    def track(a, b):
+        return np.array([np.abs(np.dot(audio[i:i + block], np.exp(-2j * np.pi * f * t[i:i + block])))
+                         for i in range(int(a * RATE), int(b * RATE) - block, block // 2)])
+    early, late = track(0.05, 0.4), track(1.0, 2.8)
+    swing = lambda v: float((v.max() - v.min()) / v.mean())
+    # While the strings are still moving together the level only falls; later it swells and dips
+    assert np.all(np.diff(np.convolve(early, np.ones(3) / 3, mode="valid")) < 0.02 * early.max())
+    assert swing(late) > 0.08
+
+
+def test_a_note_with_three_strings_has_a_loud_prompt_sound_and_a_soft_aftersound():
+    audio = play(strike(note=60, velocity=0.8), seconds=2.5)
+    rms = lambda a, b: float(np.sqrt(np.mean(audio[int(a * RATE):int(b * RATE)] ** 2)))
+    assert rms(0.05, 0.2) > 2.0 * rms(0.8, 1.0)                  # the prompt sound dies away
+    assert rms(1.8, 2.0) > 0.3 * rms(0.8, 1.0)                    # the aftersound lingers
