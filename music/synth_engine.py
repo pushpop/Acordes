@@ -10,6 +10,15 @@ from music.drum_clock import DrumClock
 from music.drum_kit import DrumKit
 from music.sample_player import SamplePlayer, shape_sample
 from music.piano_strings import MAX_PARTIALS, StringStrike, hammer_knock, render_strings, strike_model
+from scipy.signal import lfilter
+
+# Spreading a piano note over the stereo field: two all-pass stages (delays in samples, gain) give a copy
+# with the same loudness and a scrambled phase, added to one side and taken from the other
+_SIDE_DELAYS = (29, 41)
+_SIDE_GAIN = 0.6
+_PIANO_SIDE = 0.35
+_SIDE_B = [np.array([-_SIDE_GAIN] + [0.0] * (d - 1) + [1.0]) for d in _SIDE_DELAYS]
+_SIDE_A = [np.array([1.0] + [0.0] * (d - 1) + [-_SIDE_GAIN]) for d in _SIDE_DELAYS]
 from music.tine_beam import tine_geometry
 from music.tine_rules import TINE_FIXED, TINE_HPF_MAX
 import threading
@@ -250,6 +259,8 @@ class Voice:
         # The "piano_string" wave keeps its struck-string model in tine_shape, its age in
         # tine_time and its hammer knock in tine_knock; these are where its partials stand
         self.string_phases: np.ndarray = np.zeros(MAX_PARTIALS)
+        # State of the two all-pass stages that spread a piano note across the stereo field
+        self.side_state = [np.zeros(n) for n in _SIDE_DELAYS]
 
         # Ladder filter states — 4 integrator stages per rank
         self.filter_state_ladder1: list = [0.0, 0.0, 0.0, 0.0]  # rank 1
@@ -547,6 +558,8 @@ class Voice:
         self.tine_knock = None
         self.tine_knock_pos = 0
         self.string_phases[:] = 0.0
+        for state in self.side_state:
+            state[:] = 0.0
         self.sustained = False
         self.source = "keys"
         self.onset_samples = 0
@@ -2416,6 +2429,14 @@ class SynthEngine:
         )
 
         return signal.astype(np.float32)
+
+    def _piano_side(self, voice, samples: np.ndarray) -> np.ndarray:
+        """The note run through two all-pass stages: the same sound, but its phase scrambled, so it is
+        no longer the same as the original (it has no tone of its own, only space)."""
+        out = samples
+        for stage, state in enumerate(voice.side_state):
+            out, voice.side_state[stage] = lfilter(_SIDE_B[stage], _SIDE_A[stage], out, zi=state)
+        return out.astype(np.float32)
 
     def _generate_struck_strings(self, voice, frequency: float, frame_count: int) -> np.ndarray:
         """One buffer of the piano: unison strings struck by a felt hammer (see piano_strings).
@@ -5367,6 +5388,9 @@ class SynthEngine:
                                                             dtype=np.float32)
                         v.tail_fade_prev = _tf
                     v_samples = self._apply_dc_blocker(v, v_samples)
+                    side_samples = None
+                    if self.waveform == "piano_string" and not self._IS_ARM:
+                        side_samples = self._piano_side(v, v_samples)
                     if self.voice_type == "unison":
                         # Map each voice's detune position to the stereo field.
                         # Voice index 0 = most negative detune → full left (pan=0.0).
@@ -5390,8 +5414,13 @@ class SynthEngine:
                         mix_scale = 1.0
                     if is_drum:
                         mix_scale *= drum_gain
-                    mixed_l += v_samples * np.cos(ang) * mix_scale
-                    mixed_r += v_samples * np.sin(ang) * mix_scale
+                    if side_samples is not None:
+                        # Mid and a decorrelated copy: the note fills the space as a recorded one does
+                        mixed_l += (v_samples + _PIANO_SIDE * side_samples) * np.cos(ang) * mix_scale
+                        mixed_r += (v_samples - _PIANO_SIDE * side_samples) * np.sin(ang) * mix_scale
+                    else:
+                        mixed_l += v_samples * np.cos(ang) * mix_scale
+                        mixed_r += v_samples * np.sin(ang) * mix_scale
                     if v.tail_fading and v.tail_fade_prev < 0.02:
                         v.reset()
                     if synth_settings is not None:

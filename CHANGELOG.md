@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 **PSTR realism pass** (desktop only) - partials stretched less (measured on a piano recording), up to 32 partials so bass notes keep their top end, high partials ring closer to the fundamental, low partials build up over a few tens of milliseconds, and thick bass strings lose their highs sooner and start a little sharp when struck hard.
 
+**PSTR stereo spread and rounder treble** (desktop only) - each piano note is spread across the stereo field with an all-pass copy, the highest partials are rounded off and the hammer knock has a wooden soundboard burst.
+
 ### Fixed
 
 **Tambor per-pattern settings and drum editor** (desktop only) - ARM keeps the previous behaviour:

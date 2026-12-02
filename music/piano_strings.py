@@ -32,6 +32,12 @@ _RISE_MIDI = np.array([21.0, 60.0, 108.0])
 _RISE_SECONDS = np.array([0.030, 0.008, 0.001])
 _GLIDE_MAX = 0.0035               # a thick string struck hard starts this much sharp (about 6 cents)
 _GLIDE_SECONDS = 0.18
+# Above this the partials are rounded off, by MIDI note: a high string's overtones are felt-dulled and
+# lost in the air, and bare they sound glassy
+_ROUND_MIDI = np.array([60.0, 84.0, 108.0])
+_ROUND_HZ = np.array([14000.0, 9500.0, 7500.0])
+_WOOD_HZ = np.array([350.0, 600.0, 1000.0])       # the soundboard's knock, by MIDI note 21, 60, 108
+_WOOD_SCALE = np.array([0.3, 0.6, 1.0])
 _UNISON_CENTS = {1: (0.0,), 2: (-0.5, 0.6), 3: (-0.7, 0.0, 0.8)}
 _FAST_SHARE = {1: 0.0, 2: 0.15, 3: 0.2}
 _FAST_RING_RATIO = 0.15            # the prompt sound fades in this share of the long ring
@@ -103,6 +109,7 @@ def strike_model(note: int, velocity: float, frequency: float, partial_decay: fl
     felt_hz = (_FELT_FLOOR_HZ + _FELT_SPAN_HZ * velocity ** 1.8) * 2.0 ** ((hardness - 0.5) * 3.0)
     amps = (np.abs(np.sin(math.pi * n * point)) / n ** 0.85
             / (1.0 + (hz / felt_hz) ** 2) ** 1.2 * body_gain(hz) ** (2.0 * body))
+    amps = amps / (1.0 + (hz / float(np.interp(note, _ROUND_MIDI, _ROUND_HZ))) ** 2)
     amps = amps * np.exp(0.12 * variation * rng.uniform(-1.0, 1.0, count))
     # A soft key is not only duller but quieter, about 10 dB under a hard one
     touch = 0.2 + 0.8 * velocity ** 1.4
@@ -145,7 +152,11 @@ def hammer_knock(note: int, velocity: float, sample_rate: int, rng: np.random.Ge
     kernel = np.exp(-2.0 * math.pi * cutoff * np.arange(64) / sample_rate)
     noise = np.convolve(rng.standard_normal(len(t) + 63), kernel, mode="valid")[:len(t)]
     noise = noise / (np.abs(noise).max() + 1e-9) * np.exp(-t / 0.005)
-    sound = thump + 0.8 * noise
+    # The soundboard answering the felt: a short burst of wood around a few hundred hertz
+    wood_hz = float(np.interp(note, _KNOCK_MIDI, _WOOD_HZ))
+    wood = rng.standard_normal(len(t)) * np.exp(-t / 0.012) * np.cos(2.0 * math.pi * wood_hz * t)
+    wood = wood / (np.abs(wood).max() + 1e-9) * float(np.interp(note, _KNOCK_MIDI, _WOOD_SCALE))
+    sound = thump + 0.8 * noise + 3.0 * wood
     sound *= 1.0 - np.exp(-t / 0.0015)                          # starts from silence
     sound *= np.linspace(1.0, 0.0, len(t)) ** 0.25              # and ends there
     loudest = ((0.02 + 0.30 * velocity ** 2.2) * float(np.interp(note, _KNOCK_MIDI, _KNOCK_SCALE))

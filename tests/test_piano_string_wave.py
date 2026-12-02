@@ -69,7 +69,7 @@ def test_the_low_notes_sit_left_and_the_high_notes_right():
         engine.note_on(note, 100)
         audio = seconds(engine, 0.5)
         return level(audio[:, :1], 0.05, 0.4) / level(audio[:, 1:], 0.05, 0.4)
-    assert balance(36) > 1.1 > 0.9 > balance(96)
+    assert balance(36) > 1.1 > 1.0 > balance(96)   # the stereo spread blurs the pan a little
 
 
 def test_two_chords_never_clip():
@@ -148,3 +148,30 @@ def test_the_envelope_settings_the_piano_holds_still_do_not_change_the_sound():
 def test_the_arm_build_still_uses_the_envelope_settings(monkeypatch):
     monkeypatch.setattr(SynthEngine, "_IS_ARM", True)
     assert SynthEngine._tine_overrides(steady(sustain=0.1)) == {}
+
+
+def correlation(audio):
+    return float(np.corrcoef(audio[:, 0], audio[:, 1])[0, 1])
+
+
+def test_a_note_is_spread_across_the_stereo_field_not_one_point():
+    engine = steady()
+    engine.note_on(60, 100)
+    audio = seconds(engine, 1.0)
+    assert 0.3 < correlation(audio[int(0.1 * RATE):]) < 0.85
+
+
+def test_the_spread_keeps_low_notes_left_and_high_notes_right():
+    low, high = steady(), steady()
+    low.note_on(36, 100)
+    high.note_on(96, 100)
+    a, b = seconds(low, 0.6), seconds(high, 0.6)
+    assert level(a[:, 0:1].reshape(-1), 0.1, 0.6) > level(a[:, 1:2].reshape(-1), 0.1, 0.6)
+    assert level(b[:, 1:2].reshape(-1), 0.1, 0.6) > level(b[:, 0:1].reshape(-1), 0.1, 0.6)
+
+
+def test_the_arm_build_keeps_the_piano_in_one_place(monkeypatch):
+    monkeypatch.setattr(SynthEngine, "_IS_ARM", True)
+    engine = steady()
+    engine.note_on(60, 100)
+    assert correlation(seconds(engine, 1.0)[int(0.1 * RATE):]) > 0.99

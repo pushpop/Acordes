@@ -47,7 +47,7 @@ def test_strings_per_note_go_from_one_in_the_bass_to_three_in_the_treble():
 
 def test_partials_are_inharmonic_and_stay_below_nyquist():
     model = strike(note=96)
-    assert model.freq_scale[1] > 2.0 and model.freq_scale[5] > 6.0         # stretched upwards
+    assert model.freq_scale[1] > 2.0 and model.freq_scale[4] > 5.0         # stretched upwards
     assert all(frequency(96) * s < 0.45 * RATE for s in model.freq_scale)
     assert len(strike(note=36).freq_scale) > len(strike(note=96).freq_scale) > 2
     assert len(strike(note=36).freq_scale) <= MAX_PARTIALS
@@ -115,7 +115,8 @@ def test_a_bass_note_has_a_single_steady_string():
 
 def test_every_strike_differs_a_little_unless_variation_is_off():
     a, b = strike(variation=1.0, seed=1), strike(variation=1.0, seed=2)
-    assert not np.allclose(a.amps, b.amps) and not np.allclose(a.string_cents, b.string_cents)
+    shared = min(len(a.amps), len(b.amps))
+    assert not np.allclose(a.amps[:shared], b.amps[:shared]) and not np.allclose(a.string_cents, b.string_cents)
     c, d = strike(variation=0.0, seed=1), strike(variation=0.0, seed=2)
     assert np.allclose(c.amps, d.amps) and np.allclose(c.string_cents, d.string_cents)
 
@@ -229,3 +230,20 @@ def test_a_thick_string_struck_hard_starts_a_little_sharp_and_settles():
 def test_thick_strings_lose_their_highs_faster():
     ratio = lambda note: strike(note=note).slow_tau[5] / strike(note=note).slow_tau[0]
     assert ratio(33) < ratio(70)
+
+
+# ── Round, not glassy, in the high register ──────────────────────
+
+def test_the_highest_partials_of_the_treble_are_rounded_off():
+    for note in (84, 96, 100):
+        model = strike(note=note, velocity=1.0)
+        power = model.amps ** 2
+        hz = model.freq_scale * frequency(note)
+        assert power[hz > 8000].sum() / power.sum() < 0.06
+
+
+def test_the_treble_hammer_knock_has_a_wooden_body():
+    knock = hammer_knock(90, 1.0, RATE, np.random.default_rng(1), 0.0)
+    power = np.abs(np.fft.rfft(knock, 4096)) ** 2
+    freqs = np.fft.rfftfreq(4096, 1 / RATE)
+    assert power[(freqs > 300) & (freqs < 1500)].sum() / power.sum() > 0.02
