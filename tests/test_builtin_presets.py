@@ -133,3 +133,14 @@ def test_plucky_square_plucks_with_its_filter():
     assert data["waveform"] == "square" and data["feg_amount"] > 0
     a = play("plucky_square.json", hold=0.6)
     assert brightness(a, 0.005, 0.04) > brightness(a, 0.25, 0.45) * 1.3
+
+
+@pytest.mark.parametrize("filename", ["vintage_synth.json", "poly_brass.json", "soft_strings.json",
+                                      "warm_pad.json", "glass_bells.json"])
+def test_rich_presets_reach_the_usual_level(filename):
+    # Detuned layers and chorus used to leave these well below the other presets;
+    # a little drive brings them up to about 0.2 RMS on a held note
+    data = stored(filename)
+    a = play(filename, hold=1.2)
+    window = (0.02, 0.3) if data["sustain"] == 0 else (0.6, 1.2)
+    assert rms(a, *window) > 0.17

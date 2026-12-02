@@ -60,6 +60,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 **Built-in presets** - five built-in presets now sound like their names: Vintage Synth is a detuned saw and square in a wide stereo chorus, Church Organ stacks an octave (8' and 4') with no touch response and a short room, Glass Bells adds a bell's inharmonic partial and a shimmer, Soft Strings and Warm Pad are detuned saws in an ensemble chorus, the pad's filter drifting slowly; Plucky Square gains a filter snap. A new built-in, Poly Brass, is two detuned saws with a brassy filter bloom. Their levels sit closer to the rest of the presets, so the old, louder ones come out a little quieter.
 
+**Fixed** - the Drive control never reached the engine: every drive value, from the screen, a MIDI knob or a preset, was dropped. It now drives the output saturation (desktop). Saved presets that asked for drive but were made without hearing it are set back to 1.0 so they sound as before; the electric piano presets and Poly Brass keep theirs (EP Tine Funk eased from 2.2 to 1.6). Vintage Synth, Soft Strings, Warm Pad and Glass Bells use a little drive to reach the same level as the other presets.
+
 **Compendium icons and accented names** - on computers whose default text encoding is not UTF-8, the category icons and names such as Maurice André showed as odd letters. The data files are now always read as UTF-8.
 
 **Tambor help bar** (desktop only) - the second line of keys wrapped onto a third line in a 120-column terminal. The two fill keys now share one entry, `F/G: Fill/Play`.

@@ -9,7 +9,7 @@
   "resonance": 0.6048927714655076,
   "hpf_resonance": 0.2459717271138213,
   "key_tracking": 0.5,
-  "filter_drive": 4.3,
+  "filter_drive": 1.0,
   "filter_routing": "lp_hp",
   "filter_mode": "ladder",
   "attack": 0.008,

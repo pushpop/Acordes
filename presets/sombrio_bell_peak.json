@@ -9,7 +9,7 @@
   "resonance": 0.65,
   "hpf_resonance": 0.2,
   "key_tracking": 0.5,
-  "filter_drive": 4.04,
+  "filter_drive": 1.0,
   "filter_routing": "notch_lp",
   "filter_mode": "ladder",
   "attack": 0.001,

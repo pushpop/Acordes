@@ -1126,6 +1126,10 @@ class SynthEngine:
         self.vel_depth_smoothing = 0.90
         self.filter_drive_current = 1.0   # pre-filter gain multiplier (0.5–8.0)
         self.filter_drive_target  = 1.0
+        if not self._IS_ARM:
+            # The parameter handler only accepts settings the engine has an attribute
+            # for; without this one every drive value was dropped. ARM keeps that.
+            self.filter_drive = 1.0
         self.filter_drive_smoothing = 0.85
         self.voice_type = "poly"  # "mono", "poly", "unison"
         # Sustain pedal (MIDI CC 64): while down, keys let go in POLY keep sounding
@@ -3339,7 +3343,9 @@ class SynthEngine:
                             self.tine_voicing = min(1.0, max(0.0, float(v)))
                         elif k == 'tine_thickness':
                             self.tine_thickness = min(1.0, max(0.0, float(v)))
-                        elif k == 'filter_drive':    self.filter_drive_target    = float(v)
+                        elif k == 'filter_drive':
+                            self.filter_drive        = float(v)
+                            self.filter_drive_target = float(v)
                         elif k == 'filter_routing':  self.filter_routing         = v
                         elif k == 'attack':          self.attack_target  = float(v)
                         elif k == 'decay':           self.decay_target   = float(v)

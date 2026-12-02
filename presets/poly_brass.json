@@ -8,7 +8,7 @@
   "tine_knock": 0.5,
   "tine_voicing": 0.33,
   "tine_thickness": 0.5,
-  "amp_level": 0.95,
+  "amp_level": 0.794,
   "cutoff": 1100.0,
   "hpf_cutoff": 60.0,
   "resonance": 0.35,
