@@ -10,6 +10,7 @@ from music.drum_clock import DrumClock
 from music.drum_kit import DrumKit
 from music.sample_player import SamplePlayer, shape_sample
 from music.piano_resonance import SympatheticStrings
+from music.soundboard import Soundboard
 from music.piano_strings import MAX_PARTIALS, StringStrike, hammer_knock, render_strings, strike_model
 from scipy.signal import lfilter
 
@@ -260,6 +261,8 @@ class Voice:
         # The "piano_string" wave keeps its struck-string model in tine_shape, its age in
         # tine_time and its hammer knock in tine_knock; these are where its partials stand
         self.string_phases: np.ndarray = np.zeros(MAX_PARTIALS)
+        # The soundboard still ringing from this voice's strikes: [mode strengths, samples since the blow]
+        self.board_rings: list = []
         # State of the two all-pass stages that spread a piano note across the stereo field
         self.side_state = [np.zeros(n) for n in _SIDE_DELAYS]
 
@@ -559,6 +562,7 @@ class Voice:
         self.tine_knock = None
         self.tine_knock_pos = 0
         self.string_phases[:] = 0.0
+        self.board_rings = []
         for state in self.side_state:
             state[:] = 0.0
         self.sustained = False
@@ -940,6 +944,8 @@ class SynthEngine:
         self._tine_rng = np.random.default_rng()   # every knock is a little different
         # The piano's undamped strings, ringing in answer while the pedal is down (desktop only)
         self._sympathetic = None if self._IS_ARM else SympatheticStrings(self.sample_rate)
+        # And its soundboard, whose resonances each hammer blow rings (desktop only)
+        self._soundboard = None if self._IS_ARM else Soundboard(self.sample_rate)
         # How much strikes differ and held notes move: 1.0 normally, 0.0 for none
         self._tine_variation = 1.0
 
@@ -2464,6 +2470,9 @@ class SynthEngine:
                 knock = knock.copy()
                 knock[:len(rest)] += rest[:len(knock)]
             voice.tine_knock, voice.tine_knock_pos = knock, 0
+            if self._soundboard is not None:
+                # A blow on a string still ringing the board adds to what is there
+                voice.board_rings.append([self._soundboard.strike(int(note), velocity, self.piano_body), 0])
         model = voice.tine_shape
         since = voice.envelope_time if voice.is_releasing else None
         signal, voice.string_phases = render_strings(
@@ -2475,6 +2484,11 @@ class SynthEngine:
             voice.tine_knock_pos += frame_count
             if voice.tine_knock_pos >= len(voice.tine_knock):
                 voice.tine_knock = None
+        if voice.board_rings and self._soundboard is not None:
+            for ring in voice.board_rings:
+                signal += self._soundboard.render(ring[0], ring[1], frame_count)
+                ring[1] += frame_count
+            voice.board_rings = [r for r in voice.board_rings if r[1] < self._soundboard.length]
         return signal
 
     # ── Electric piano (tine) synthesis ─────────────────────────────────────
@@ -4316,6 +4330,7 @@ class SynthEngine:
                         ghost_slot.tine_damped = best_v.tine_damped
                         ghost_slot.tine_knock = best_v.tine_knock
                         ghost_slot.string_phases[:] = best_v.string_phases
+                        ghost_slot.board_rings = [list(r) for r in best_v.board_rings]
                         ghost_slot.tine_knock_pos = best_v.tine_knock_pos
                         ghost_slot.drum_env = best_v.drum_env
                         ghost_slot.drum_sound = best_v.drum_sound

@@ -23,6 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 **AP Grand presets** (desktop only) - eight acoustic piano patches on the PSTR wave, marked "AP Grand" like the "EP Tine" ones: Concert, Felt, Bright, Ballad, Honky, Upright, Hall and Lo-Fi. Hidden on ARM, where PSTR keeps its original model.
 
+**PSTR soundboard modes** (desktop only) - each hammer blow rings one fixed set of 40 board resonances (60 Hz to 2 kHz) from the note's own place on the bridge; a harder blow reaches higher modes, Body sets how loud they are, and they die before the strings, colouring the attack most in the treble.
+
 ### Fixed
 
 **Tambor per-pattern settings and drum editor** (desktop only) - ARM keeps the previous behaviour:
