@@ -68,6 +68,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 **Changed** - the filter EG Amount is now a sweep in octaves of the cutoff (6 octaves at 100%) on desktop. It used to add up to 8000 Hz, so the same Amount was a 5 octave sweep on a low cutoff and a barely audible one on a high cutoff. Built-in, electric piano and factory library presets that use the filter EG have their Amount converted so they sweep to the same place as before; your own saved presets keep their Amount and will sweep differently (more on low cutoffs, less on high ones). ARM keeps the Hz scale.
 
+**Changed** - Release (amp and filter EG) is now the time the sound takes to fall 60 dB on desktop. It used to be the time constant of the fade, so a Release of 0.5 s took 2.9 s to die and the 3 s maximum about 17 s. The knob now goes up to 12 s (from 0.035 s). Built-in, electric piano (not the tine, whose Release is its damper) and factory library presets have their Release converted so they sound as before, which gives them larger values (a pad's 1.4 s is now 9.7 s); your own saved presets keep their numbers and will fade about 7 times sooner. Drums and ARM keep the old scale. Random All uses release times that suit each archetype.
+
+**Changed** - the ARM build reads the shipped presets (built-in and `ep_`) back on its own scales for the cutoff at low resonance, the filter EG Amount and Release, so ARM sounds exactly as it did before the desktop filter and envelope changes. Your own saved presets are not converted.
+
 **Compendium icons and accented names** - on computers whose default text encoding is not UTF-8, the category icons and names such as Maurice André showed as odd letters. The data files are now always read as UTF-8.
 
 **Tambor help bar** (desktop only) - the second line of keys wrapped onto a third line in a 120-column terminal. The two fill keys now share one entry, `F/G: Fill/Play`.

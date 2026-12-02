@@ -29,7 +29,7 @@
           "attack": 0.8,
           "decay": 1.2,
           "sustain": 0.95,
-          "release": 0.3,
+          "release": 2.072,
           "vel_depth": 1.0,
           "rank2_enabled": false,
           "rank2_waveform": "sawtooth",
@@ -58,7 +58,7 @@
           "feg_attack": 0.01,
           "feg_decay": 0.3,
           "feg_sustain": 0.0,
-          "feg_release": 0.3,
+          "feg_release": 2.072,
           "feg_amount": 0.0
         },
         {
@@ -85,7 +85,7 @@
           "attack": 0.05,
           "decay": 0.8,
           "sustain": 0.9,
-          "release": 0.3,
+          "release": 2.072,
           "vel_depth": 1.0,
           "rank2_enabled": false,
           "rank2_waveform": "sawtooth",
@@ -114,7 +114,7 @@
           "feg_attack": 0.01,
           "feg_decay": 0.3,
           "feg_sustain": 0.0,
-          "feg_release": 0.3,
+          "feg_release": 2.072,
           "feg_amount": 0.0
         },
         {
@@ -141,7 +141,7 @@
           "attack": 0.1,
           "decay": 0.5,
           "sustain": 0.92,
-          "release": 0.3,
+          "release": 2.072,
           "vel_depth": 1.0,
           "rank2_enabled": false,
           "rank2_waveform": "sawtooth",
@@ -170,7 +170,7 @@
           "feg_attack": 0.01,
           "feg_decay": 0.3,
           "feg_sustain": 0.0,
-          "feg_release": 0.3,
+          "feg_release": 2.072,
           "feg_amount": 0.0
         },
         {
@@ -197,7 +197,7 @@
           "attack": 0.3,
           "decay": 1.0,
           "sustain": 0.98,
-          "release": 0.3,
+          "release": 2.072,
           "vel_depth": 1.0,
           "rank2_enabled": false,
           "rank2_waveform": "sawtooth",
@@ -226,7 +226,7 @@
           "feg_attack": 0.01,
           "feg_decay": 0.3,
           "feg_sustain": 0.0,
-          "feg_release": 0.3,
+          "feg_release": 2.072,
           "feg_amount": 0.0
         },
         {
@@ -253,7 +253,7 @@
           "attack": 0.2,
           "decay": 0.6,
           "sustain": 0.93,
-          "release": 0.3,
+          "release": 2.072,
           "vel_depth": 1.0,
           "rank2_enabled": false,
           "rank2_waveform": "sawtooth",
@@ -282,7 +282,7 @@
           "feg_attack": 0.01,
           "feg_decay": 0.3,
           "feg_sustain": 0.0,
-          "feg_release": 0.3,
+          "feg_release": 2.072,
           "feg_amount": 0.0
         },
         {
@@ -309,7 +309,7 @@
           "attack": 0.4,
           "decay": 1.5,
           "sustain": 0.9,
-          "release": 0.3,
+          "release": 2.072,
           "vel_depth": 1.0,
           "rank2_enabled": false,
           "rank2_waveform": "sawtooth",
@@ -338,7 +338,7 @@
           "feg_attack": 0.01,
           "feg_decay": 0.3,
           "feg_sustain": 0.0,
-          "feg_release": 0.3,
+          "feg_release": 2.072,
           "feg_amount": 0.0
         },
         {
@@ -365,7 +365,7 @@
           "attack": 0.02,
           "decay": 0.3,
           "sustain": 0.85,
-          "release": 0.3,
+          "release": 2.072,
           "vel_depth": 1.0,
           "rank2_enabled": false,
           "rank2_waveform": "sawtooth",
@@ -394,7 +394,7 @@
           "feg_attack": 0.01,
           "feg_decay": 0.3,
           "feg_sustain": 0.0,
-          "feg_release": 0.3,
+          "feg_release": 2.072,
           "feg_amount": 0.0
         },
         {
@@ -421,7 +421,7 @@
           "attack": 0.5,
           "decay": 1.2,
           "sustain": 1.0,
-          "release": 0.3,
+          "release": 2.072,
           "vel_depth": 1.0,
           "rank2_enabled": false,
           "rank2_waveform": "sawtooth",
@@ -450,7 +450,7 @@
           "feg_attack": 0.01,
           "feg_decay": 0.3,
           "feg_sustain": 0.0,
-          "feg_release": 0.3,
+          "feg_release": 2.072,
           "feg_amount": 0.0
         },
         {
@@ -477,7 +477,7 @@
           "attack": 0.008,
           "decay": 0.9,
           "sustain": 0.0,
-          "release": 0.3,
+          "release": 2.072,
           "vel_depth": 1.0,
           "rank2_enabled": false,
           "rank2_waveform": "sawtooth",
@@ -506,7 +506,7 @@
           "feg_attack": 0.01,
           "feg_decay": 0.3,
           "feg_sustain": 0.0,
-          "feg_release": 0.3,
+          "feg_release": 2.072,
           "feg_amount": 0.0
         },
         {
@@ -533,7 +533,7 @@
           "attack": 0.08,
           "decay": 0.7,
           "sustain": 0.88,
-          "release": 0.3,
+          "release": 2.072,
           "vel_depth": 1.0,
           "rank2_enabled": false,
           "rank2_waveform": "sawtooth",
@@ -562,7 +562,7 @@
           "feg_attack": 0.01,
           "feg_decay": 0.3,
           "feg_sustain": 0.0,
-          "feg_release": 0.3,
+          "feg_release": 2.072,
           "feg_amount": 0.0
         },
         {
@@ -589,7 +589,7 @@
           "attack": 0.15,
           "decay": 1.1,
           "sustain": 0.96,
-          "release": 0.3,
+          "release": 2.072,
           "vel_depth": 1.0,
           "rank2_enabled": false,
           "rank2_waveform": "sawtooth",
@@ -618,7 +618,7 @@
           "feg_attack": 0.01,
           "feg_decay": 0.3,
           "feg_sustain": 0.0,
-          "feg_release": 0.3,
+          "feg_release": 2.072,
           "feg_amount": 0.0
         },
         {
@@ -645,7 +645,7 @@
           "attack": 0.05,
           "decay": 0.5,
           "sustain": 0.85,
-          "release": 0.3,
+          "release": 2.072,
           "vel_depth": 1.0,
           "rank2_enabled": false,
           "rank2_waveform": "sawtooth",
@@ -674,7 +674,7 @@
           "feg_attack": 0.01,
           "feg_decay": 0.3,
           "feg_sustain": 0.0,
-          "feg_release": 0.3,
+          "feg_release": 2.072,
           "feg_amount": 0.0
         },
         {
@@ -701,7 +701,7 @@
           "attack": 0.2,
           "decay": 0.8,
           "sustain": 0.8,
-          "release": 0.3,
+          "release": 2.072,
           "vel_depth": 1.0,
           "rank2_enabled": false,
           "rank2_waveform": "sawtooth",
@@ -730,7 +730,7 @@
           "feg_attack": 0.01,
           "feg_decay": 0.3,
           "feg_sustain": 0.0,
-          "feg_release": 0.3,
+          "feg_release": 2.072,
           "feg_amount": 0.0
         },
         {
@@ -757,7 +757,7 @@
           "attack": 0.01,
           "decay": 0.2,
           "sustain": 0.7,
-          "release": 0.3,
+          "release": 2.072,
           "vel_depth": 1.0,
           "rank2_enabled": false,
           "rank2_waveform": "sawtooth",
@@ -786,7 +786,7 @@
           "feg_attack": 0.01,
           "feg_decay": 0.3,
           "feg_sustain": 0.0,
-          "feg_release": 0.3,
+          "feg_release": 2.072,
           "feg_amount": 0.0
         },
         {
@@ -813,7 +813,7 @@
           "attack": 0.35,
           "decay": 1.3,
           "sustain": 1.0,
-          "release": 0.3,
+          "release": 2.072,
           "vel_depth": 1.0,
           "rank2_enabled": false,
           "rank2_waveform": "sawtooth",
@@ -842,7 +842,7 @@
           "feg_attack": 0.01,
           "feg_decay": 0.3,
           "feg_sustain": 0.0,
-          "feg_release": 0.3,
+          "feg_release": 2.072,
           "feg_amount": 0.0
         },
         {
@@ -869,7 +869,7 @@
           "attack": 0.12,
           "decay": 0.7,
           "sustain": 0.9,
-          "release": 0.3,
+          "release": 2.072,
           "vel_depth": 1.0,
           "rank2_enabled": false,
           "rank2_waveform": "sawtooth",
@@ -898,7 +898,7 @@
           "feg_attack": 0.01,
           "feg_decay": 0.3,
           "feg_sustain": 0.0,
-          "feg_release": 0.3,
+          "feg_release": 2.072,
           "feg_amount": 0.0
         },
         {
@@ -925,7 +925,7 @@
           "attack": 0.008,
           "decay": 0.4,
           "sustain": 0.65,
-          "release": 0.08,
+          "release": 0.553,
           "vel_depth": 1.0,
           "rank2_enabled": true,
           "rank2_waveform": "square",
@@ -954,7 +954,7 @@
           "feg_attack": 0.005,
           "feg_decay": 0.25,
           "feg_sustain": 0.15,
-          "feg_release": 0.1,
+          "feg_release": 0.691,
           "feg_amount": 0.358
         },
         {
@@ -981,7 +981,7 @@
           "attack": 0.008,
           "decay": 0.3,
           "sustain": 0.45,
-          "release": 0.05,
+          "release": 0.345,
           "vel_depth": 0.5,
           "rank2_enabled": false,
           "rank2_waveform": "sawtooth",
@@ -1010,7 +1010,7 @@
           "feg_attack": 0.003,
           "feg_decay": 0.18,
           "feg_sustain": 0.0,
-          "feg_release": 0.05,
+          "feg_release": 0.345,
           "feg_amount": 0.562
         },
         {
@@ -1037,7 +1037,7 @@
           "attack": 0.01,
           "decay": 0.3,
           "sustain": 1.0,
-          "release": 0.15,
+          "release": 1.036,
           "vel_depth": 1.0,
           "rank2_enabled": true,
           "rank2_waveform": "sawtooth",
@@ -1066,7 +1066,7 @@
           "feg_attack": 0.01,
           "feg_decay": 0.3,
           "feg_sustain": 0.0,
-          "feg_release": 0.3,
+          "feg_release": 2.072,
           "feg_amount": 0.0
         }
       ]
@@ -1099,7 +1099,7 @@
           "attack": 0.008,
           "decay": 0.35,
           "sustain": 0.0,
-          "release": 0.06,
+          "release": 0.414,
           "vel_depth": 0.9,
           "rank2_enabled": true,
           "rank2_waveform": "sawtooth",
@@ -1128,7 +1128,7 @@
           "feg_attack": 0.003,
           "feg_decay": 0.12,
           "feg_sustain": 0.0,
-          "feg_release": 0.05,
+          "feg_release": 0.345,
           "feg_amount": 0.204
         }
       ]
@@ -1161,7 +1161,7 @@
           "attack": 0.01,
           "decay": 0.3,
           "sustain": 0.9,
-          "release": 0.3,
+          "release": 2.072,
           "vel_depth": 1.0,
           "rank2_enabled": false,
           "rank2_waveform": "sawtooth",
@@ -1190,7 +1190,7 @@
           "feg_attack": 0.01,
           "feg_decay": 0.3,
           "feg_sustain": 0.0,
-          "feg_release": 0.3,
+          "feg_release": 2.072,
           "feg_amount": 0.0
         },
         {
@@ -1217,7 +1217,7 @@
           "attack": 0.008,
           "decay": 0.1,
           "sustain": 0.9,
-          "release": 0.05,
+          "release": 0.345,
           "vel_depth": 1.0,
           "rank2_enabled": false,
           "rank2_waveform": "sawtooth",
@@ -1246,7 +1246,7 @@
           "feg_attack": 0.01,
           "feg_decay": 0.3,
           "feg_sustain": 0.0,
-          "feg_release": 0.3,
+          "feg_release": 2.072,
           "feg_amount": 0.0
         },
         {
@@ -1273,7 +1273,7 @@
           "attack": 0.15,
           "decay": 0.2,
           "sustain": 1.0,
-          "release": 0.4,
+          "release": 2.763,
           "vel_depth": 1.0,
           "rank2_enabled": false,
           "rank2_waveform": "sawtooth",
@@ -1302,7 +1302,7 @@
           "feg_attack": 0.01,
           "feg_decay": 0.3,
           "feg_sustain": 0.0,
-          "feg_release": 0.3,
+          "feg_release": 2.072,
           "feg_amount": 0.0
         }
       ]
@@ -1335,7 +1335,7 @@
           "attack": 0.012,
           "decay": 0.4,
           "sustain": 0.85,
-          "release": 0.25,
+          "release": 1.727,
           "vel_depth": 1.0,
           "rank2_enabled": true,
           "rank2_waveform": "sawtooth",
@@ -1364,7 +1364,7 @@
           "feg_attack": 0.02,
           "feg_decay": 0.45,
           "feg_sustain": 0.35,
-          "feg_release": 0.25,
+          "feg_release": 1.727,
           "feg_amount": 0.262
         }
       ]
@@ -1397,7 +1397,7 @@
           "attack": 0.45,
           "decay": 1.0,
           "sustain": 0.85,
-          "release": 1.4,
+          "release": 9.671,
           "vel_depth": 1.0,
           "rank2_enabled": true,
           "rank2_waveform": "sawtooth",
@@ -1426,7 +1426,7 @@
           "feg_attack": 0.7,
           "feg_decay": 1.6,
           "feg_sustain": 0.45,
-          "feg_release": 1.2,
+          "feg_release": 8.289,
           "feg_amount": 0.28
         },
         {
@@ -1453,7 +1453,7 @@
           "attack": 0.28,
           "decay": 0.5,
           "sustain": 0.9,
-          "release": 0.9,
+          "release": 6.217,
           "vel_depth": 1.0,
           "rank2_enabled": true,
           "rank2_waveform": "sawtooth",
@@ -1482,7 +1482,7 @@
           "feg_attack": 0.01,
           "feg_decay": 0.3,
           "feg_sustain": 0.0,
-          "feg_release": 0.3,
+          "feg_release": 2.072,
           "feg_amount": 0.0
         }
       ]
@@ -1515,7 +1515,7 @@
           "attack": 0.008,
           "decay": 1.4,
           "sustain": 0.0,
-          "release": 0.8,
+          "release": 5.526,
           "vel_depth": 1.0,
           "rank2_enabled": true,
           "rank2_waveform": "triangle",
@@ -1544,7 +1544,7 @@
           "feg_attack": 0.01,
           "feg_decay": 0.3,
           "feg_sustain": 0.0,
-          "feg_release": 0.3,
+          "feg_release": 2.072,
           "feg_amount": 0.0
         }
       ]
@@ -1577,7 +1577,7 @@
           "attack": 0.008,
           "decay": 0.3,
           "sustain": 0.5,
-          "release": 0.2,
+          "release": 1.382,
           "vel_depth": 1.0,
           "rank2_enabled": true,
           "rank2_waveform": "sawtooth",
@@ -1606,7 +1606,7 @@
           "feg_attack": 0.005,
           "feg_decay": 0.25,
           "feg_sustain": 0.1,
-          "feg_release": 0.2,
+          "feg_release": 1.382,
           "feg_amount": 0.141
         }
       ]

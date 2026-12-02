@@ -71,7 +71,7 @@ def test_a_note_and_a_chord_are_clear_and_do_not_clip(filename):
 @pytest.mark.parametrize("filename", REDESIGNED)
 def test_the_sound_ends_after_release(filename):
     data = stored(filename)
-    limit = 6 * data["release"] + 0.3 + (2.5 if data["delay_mix"] > 0 else 0.0)
+    limit = data["release"] + 0.3 + (2.5 if data["delay_mix"] > 0 else 0.0)
     _, tail = play(filename, after=limit + 0.5)
     assert np.abs(tail[int(limit * RATE):]).max() < 0.004
 

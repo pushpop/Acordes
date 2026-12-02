@@ -17,7 +17,7 @@
   "attack": 0.008,
   "decay": 0.7,
   "sustain": 0.35,
-  "release": 0.30,
+  "release": 2.072,
   "rank2_enabled": false,
   "rank2_waveform": "triangle",
   "rank2_detune": 0.0,
@@ -45,6 +45,6 @@
   "feg_attack": 0.008,
   "feg_decay": 0.35,
   "feg_sustain": 0.0,
-  "feg_release": 0.15,
+  "feg_release": 1.036,
   "feg_amount": 0.154
 }

@@ -11,6 +11,6 @@
   "attack": 0.005,
   "decay": 0.3,
   "sustain": 0.85,
-  "release": 0.2,
+  "release": 1.382,
   "intensity": 0.95
 }

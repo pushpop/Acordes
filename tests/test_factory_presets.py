@@ -85,17 +85,16 @@ def test_a_note_and_a_chord_are_clear_and_do_not_clip(name):
 @pytest.mark.parametrize("name", NAMES)
 def test_the_sound_ends_after_release(name):
     p = entry(name)
-    # The release is the time constant of an exponential fade, so the sound has
-    # gone (below -48 dB) after about six of them, for a key let go at middle
-    # speed; echoes need longer
-    limit = 6 * p["release"] + 0.3 + (2.5 if p["delay_mix"] > 0 else 0.0)
+    # The release is the time the sound takes to fall 60 dB, for a key let go at
+    # middle speed; echoes need longer
+    limit = p["release"] + 0.3 + (2.5 if p["delay_mix"] > 0 else 0.0)
     _, tail = play(p, after=limit + 0.5)
     assert np.abs(tail[int(limit * RATE):]).max() < 0.004
 
 
 @pytest.mark.parametrize("name", OLD_BASSES)
 def test_old_basses_let_go_quickly(name):
-    assert entry(name)["release"] <= 0.3
+    assert entry(name)["release"] <= 2.1          # 0.3 s as a time constant, 2.1 s to fall 60 dB
 
 
 def test_old_bass_lfos_now_reach_the_engine():
@@ -107,7 +106,7 @@ def test_old_bass_lfos_now_reach_the_engine():
 
 def test_the_acid_line_is_a_resonant_mono_with_a_filter_snap():
     p = entry("Acid Line")
-    # feg_amount 0.25 already opens the filter by 2 kHz (8 kHz at full amount)
+    # feg_amount 0.25 already opens the filter by a good octave and a half (6 octaves at full amount)
     assert p["voice_type"] == "mono" and p["resonance"] >= 0.75 and p["feg_amount"] >= 0.25
     assert p["waveform"] == "sawtooth"
 

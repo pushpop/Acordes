@@ -375,6 +375,10 @@ class SynthMode(Widget):
     # Lines the top row of sections needs: the oscillator section with the tine knobs
     _TOP_ROW_LINES = 23
 
+    # Release is the time to fall 60 dB on desktop, so it needs longer settings than the
+    # ARM time constant does
+    _RELEASE_RANGE = (0.008, 3.0) if IS_ARM else (0.035, 12.0)
+
     # Parameter metadata for CC 75 in focus mode: param_label → metadata tuple
     # Continuous: (attribute_name, min_val, max_val, is_logarithmic)
     # Discrete range: ("DISCRETE_RANGE", min_int, max_int, attribute_name)
@@ -398,13 +402,13 @@ class SynthMode(Widget):
         "Attack": ("attack", 0.001, 3.0, False),
         "Decay": ("decay", 0.001, 3.0, False),
         "Sustain": ("sustain", 0.0, 1.0, False),
-        "Release": ("release", 0.001, 3.0, False),
+        "Release": ("release", _RELEASE_RANGE[0] if not IS_ARM else 0.001, _RELEASE_RANGE[1], False),
         "KTrack": ("key_tracking", 0.0, 1.0, False),
         "Vel": ("vel_depth", 0.0, 1.0, False),
         "Atk": ("feg_attack", 0.001, 3.0, False),
         "Dcy": ("feg_decay", 0.001, 3.0, False),
         "Sus": ("feg_sustain", 0.0, 1.0, False),
-        "Rel": ("feg_release", 0.001, 3.0, False),
+        "Rel": ("feg_release", 0.001, _RELEASE_RANGE[1], False),
         "Amount": ("feg_amount", -1.0, 1.0, False),
         "Rate": ("lfo_freq", 0.1, 20.0, True),  # In lfo section
         "Depth": ("lfo_depth", 0.0, 1.0, False),  # In lfo section
@@ -1996,7 +2000,8 @@ class SynthMode(Widget):
 
     def _do_adjust_release(self, direction: str = "up"):
         accel_ratio = 1.15 ** self._focus_accel_mult if self._focus_accel_mult > 1.0 else 1.15
-        self.release = min(5.0, self.release * accel_ratio) if direction == "up" else max(0.008, self.release / accel_ratio)
+        self.release = (min(5.0 if IS_ARM else self._RELEASE_RANGE[1], self.release * accel_ratio) if direction == "up"
+                        else max(self._RELEASE_RANGE[0], self.release / accel_ratio))
         self.synth_engine.update_parameters(release=self.release)
         if self.release_display:
             self.release_display.update(self._fmt_time(self.release))
@@ -2174,8 +2179,11 @@ class SynthMode(Widget):
     @_unless_fixed_on_tine
     def _do_adjust_feg_release(self, direction: str):
         step = 0.01 if self.feg_release < 0.1 else (0.05 if self.feg_release < 1.0 else 0.1)
+        if not IS_ARM and self.feg_release >= 3.0:
+            step = 0.5
         step *= self._focus_accel_mult  # Apply focus-mode acceleration
-        self.feg_release = max(0.005, min(4.0, self.feg_release + (step if direction == "up" else -step)))
+        self.feg_release = max(0.005, min(4.0 if IS_ARM else self._RELEASE_RANGE[1],
+                                          self.feg_release + (step if direction == "up" else -step)))
         self.synth_engine.update_parameters(feg_release=self.feg_release)
         if self.feg_release_display: self.feg_release_display.update(self._fmt_time(self.feg_release))
         self._mark_dirty(); self._autosave_state()
@@ -2350,7 +2358,7 @@ class SynthMode(Widget):
         self.attack      = max(0.008, params.get("attack",      self.attack))
         self.decay       = max(0.005, params.get("decay",       self.decay))
         self.sustain     = params.get("sustain",   self.sustain)
-        self.release     = max(0.008, params.get("release",     self.release))
+        self.release     = max(self._RELEASE_RANGE[0], params.get("release",     self.release))
         # Filter EG — same floor policy
         self.feg_attack  = max(0.008, params.get("feg_attack",  self.feg_attack))
         self.feg_decay   = max(0.005, params.get("feg_decay",   self.feg_decay))
@@ -3503,7 +3511,7 @@ class SynthMode(Widget):
                 if self.sustain_display: self.sustain_display.update(self._fmt_knob(self.sustain, 0.0, 1.0, f"{int(self.sustain * 100)}%"))
             elif name == "Release":
                 low, high = (self._TINE_DAMPER_RANGE if self._tine_active()
-                             else (0.008, 3.0))
+                             else (0.008, 3.0) if IS_ARM else (0.035, 6.0))
                 self.release = round(10 ** random.uniform(math.log10(low), math.log10(high)), 4)
                 self.synth_engine.update_parameters(release=self.release)
                 if self.release_display: self.release_display.update(self._fmt_time(self.release))
@@ -3525,7 +3533,7 @@ class SynthMode(Widget):
                 self.synth_engine.update_parameters(feg_sustain=self.feg_sustain)
                 if self.feg_sustain_display: self.feg_sustain_display.update(self._fmt_knob(self.feg_sustain, 0.0, 1.0, f"{int(self.feg_sustain * 100)}%"))
             elif label == "Rel":
-                self.feg_release = round(random.uniform(0.01, 2.0), 3)
+                self.feg_release = round(random.uniform(0.01, 2.0 if IS_ARM else 4.0), 3)
                 self.synth_engine.update_parameters(feg_release=self.feg_release)
                 if self.feg_release_display: self.feg_release_display.update(self._fmt_time(self.feg_release))
             elif label == "Amount":

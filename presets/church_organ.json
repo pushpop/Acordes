@@ -20,7 +20,7 @@
   "attack": 0.04,
   "decay": 0.1,
   "sustain": 1.0,
-  "release": 0.35,
+  "release": 2.418,
   "vel_depth": 0.0,
   "rank2_enabled": true,
   "rank2_waveform": "square",
@@ -49,6 +49,6 @@
   "feg_attack": 0.01,
   "feg_decay": 0.3,
   "feg_sustain": 0.0,
-  "feg_release": 0.3,
+  "feg_release": 2.072,
   "feg_amount": 0.0
 }

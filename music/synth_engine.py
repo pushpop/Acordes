@@ -888,6 +888,9 @@ class SynthEngine:
         self.feg_amount_smoothing = 0.88  # ~40 ms at 1024/48kHz
         self._FEG_MAX_SWEEP_HZ = 8000.0  # ARM: maximum cutoff shift at amount=±1.0
         self._FEG_MAX_OCTAVES = 6.0      # desktop: maximum cutoff sweep at amount=±1.0
+        # Desktop: a Release setting is the time to fall 60 dB (ARM: the time constant of
+        # the fade, which is this many times shorter than the sound takes to die)
+        self._RELEASE_TIME_CONSTANTS = 1.0 if self._IS_ARM else math.log(1000.0)
 
         # ── Piano string synthesis parameters ────────────────────────────────
         # partial_decay controls how fast higher harmonics decay relative to the
@@ -2189,6 +2192,8 @@ class SynthEngine:
             # that was here previously made releases sound 4x shorter than the UI indicated.
             rel_mod = 1.0 / (0.5 + voice.release_velocity)
             time_const = max(0.005, release * rel_mod)
+            if voice.drum_env is None:
+                time_const = max(0.005, time_const / self._RELEASE_TIME_CONSTANTS)
             if self.waveform == "tine" and voice.drum_env is None and not self._IS_ARM:
                 time_const = self._tine_damper_seconds(voice, release)
             # On a MONO voice steal the outgoing voice gets a short cap so two pure-sine
@@ -3131,7 +3136,8 @@ class SynthEngine:
         """Filter envelope levels (0.0 to 1.0) of a voice at the given envelope times."""
         if voice.feg_is_releasing:
             t_rel = np.maximum(0.0, times - voice.feg_release_start)
-            return np.clip(voice.feg_release_level * np.exp(-t_rel / max(0.001, self.feg_release)),
+            return np.clip(voice.feg_release_level * np.exp(
+                -t_rel * self._RELEASE_TIME_CONSTANTS / max(0.001, self.feg_release)),
                            0.0, 1.0)
         atk = max(0.001, self.feg_attack)
         dcy = max(0.001, self.feg_decay)

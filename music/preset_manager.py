@@ -6,6 +6,8 @@ import re
 from pathlib import Path
 from typing import Optional
 
+from music.arm_preset_scale import to_arm_scale
+
 # The ARM build is kept as it is: presets that need newer sounds are not offered there.
 IS_ARM = platform.machine() in ("armv7l", "aarch64")
 _DESKTOP_ONLY_WAVEFORMS = {"tine"}
@@ -255,6 +257,9 @@ class PresetManager:
                     data = json.load(f)
                 if IS_ARM and data.get("waveform") in _DESKTOP_ONLY_WAVEFORMS:
                     continue
+                if IS_ARM and (path.name in _BUILTIN_FILENAMES or path.name.startswith("ep_")):
+                    # Shipped presets are written for the desktop scales; ARM keeps its own
+                    data = to_arm_scale(data)
                 name = data.get("name", path.stem.replace("_", " ").title())
                 origin = "built-in" if path.name in _BUILTIN_FILENAMES else "user"
                 presets.append(Preset(name=name, filename=path.name, params=data, origin=origin))
