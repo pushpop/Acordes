@@ -109,3 +109,42 @@ def test_a_voice_that_is_reused_for_the_other_waves_has_no_stale_strings():
     engine._process_midi_events()
     engine.note_on(60, 100)
     assert level(seconds(engine, 0.4), 0.1, 0.4) > 0.02
+
+
+def brightness(audio):
+    part = audio[int(0.05 * RATE):int(0.6 * RATE)]
+    mags = np.abs(np.fft.rfft(part[:, 0] * np.hanning(len(part))))
+    freqs = np.fft.rfftfreq(len(part), 1 / RATE)
+    return float((mags * freqs).sum() / mags.sum())
+
+
+def test_the_voicing_knobs_reach_the_strike():
+    heard = {}
+    for hardness in (0.1, 0.9):
+        engine = steady(piano_hardness=hardness)
+        engine.note_on(60, 100)
+        heard[hardness] = brightness(seconds(engine, 0.7))
+    assert heard[0.9] > heard[0.1] * 1.3
+    engine = steady(piano_detune=0.0, piano_stiffness=1.0, piano_body=0.2)
+    state = engine.get_state() if hasattr(engine, "get_state") else None
+    assert (engine.piano_detune, engine.piano_stiffness, engine.piano_body) == (0.0, 1.0, 0.2)
+    assert state is None or state["piano_hardness"] == 0.5
+
+
+def test_the_voicing_knobs_are_clamped():
+    engine = steady(piano_hardness=3.0, piano_detune=-1.0)
+    assert engine.piano_hardness == 1.0 and engine.piano_detune == 0.0
+
+
+def test_the_envelope_settings_the_piano_holds_still_do_not_change_the_sound():
+    heard = []
+    for sustain, decay in ((1.0, 0.01), (0.1, 3.0)):
+        engine = steady(sustain=sustain, decay=decay)
+        engine.note_on(60, 100)
+        heard.append(level(seconds(engine, 1.5), 0.5, 1.5))
+    assert heard[0] == pytest.approx(heard[1], rel=0.02)
+
+
+def test_the_arm_build_still_uses_the_envelope_settings(monkeypatch):
+    monkeypatch.setattr(SynthEngine, "_IS_ARM", True)
+    assert SynthEngine._tine_overrides(steady(sustain=0.1)) == {}

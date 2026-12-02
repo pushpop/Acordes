@@ -82,6 +82,10 @@ DEFAULT_PARAMS: dict = {
     "tine_knock": 0.5,    # hammer and wooden key knock of the "tine" waveform (0.0-1.0)
     "tine_voicing": 0.33,  # "tine" pickup position, barky (0.0) to warm (1.0)
     "tine_thickness": 0.5,  # "tine" metal, thin and lively (0.0) to thick and round (1.0)
+    "piano_hardness": 0.5,   # "piano_string" felt, warm (0.0) to bright (1.0)
+    "piano_detune": 0.5,     # "piano_string" unison strings, clean (0.0) to wide (1.0)
+    "piano_body": 0.5,       # "piano_string" soundboard colour and hammer knock (0.0-1.0)
+    "piano_stiffness": 0.5,  # "piano_string" stiffness, partials stretched less (0.0) to more (1.0)
     "amp_level": 0.95,
     "cutoff": 2000.0,
     "hpf_cutoff": 20.0,

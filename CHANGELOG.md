@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 **PSTR wave is a struck-string piano** (desktop only) - ARM keeps the original PSTR. Up to 24 inharmonic partials, 1 to 3 beating strings per note, felt hammer (harder key is brighter and louder, strike-point notch), each partial rings on its own clock so a held note fades by itself, hammer knock, soundboard, bass-left/treble-right pan, damper takes the highs first. PT is unchanged.
 
+**PSTR voicing knobs and fixed rows** (desktop only) - Hardness, Detune, Body and Stiffness replace Noise and Shape while PSTR is chosen (0.5 is the usual sound; saved in presets). Like the tine, PSTR holds the amp attack/decay/sustain, filter EG, resonance, routing, key tracking, voice type and second oscillator still, and Release is shown as Damper.
+
+**PSTR realism pass** (desktop only) - partials stretched less (measured on a piano recording), up to 32 partials so bass notes keep their top end, high partials ring closer to the fundamental, low partials build up over a few tens of milliseconds, and thick bass strings lose their highs sooner and start a little sharp when struck hard.
+
 ### Fixed
 
 **Tambor per-pattern settings and drum editor** (desktop only) - ARM keeps the previous behaviour:

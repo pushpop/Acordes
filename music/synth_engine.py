@@ -917,6 +917,12 @@ class SynthEngine:
         self.tine_voicing = 0.33
         # How thick the tines are, thin and lively (0.0) to thick and round (1.0)
         self.tine_thickness = 0.5
+        # "piano_string" waveform voicing, 0.5 is the usual sound: felt hardness, unison detune,
+        # soundboard colour, string stiffness
+        self.piano_hardness = 0.5
+        self.piano_detune = 0.5
+        self.piano_body = 0.5
+        self.piano_stiffness = 0.5
         self._tine_rng = np.random.default_rng()   # every knock is a little different
         # How much strikes differ and held notes move: 1.0 normally, 0.0 for none
         self._tine_variation = 1.0
@@ -2421,11 +2427,14 @@ class SynthEngine:
         velocity = float(np.clip(voice.velocity_target, 0.0, 1.0))
         if (voice.tine_time == 0.0 or not isinstance(voice.tine_shape, StringStrike)):
             model = strike_model(int(note), velocity, frequency, self.partial_decay_current,
-                                 self.sample_rate, self._tine_rng, self._tine_variation)
+                                 self.sample_rate, self._tine_rng, self._tine_variation,
+                                 self.piano_hardness, self.piano_detune, self.piano_body,
+                                 self.piano_stiffness)
             voice.tine_shape = model
             voice.string_phases[:] = 0.0
             voice.string_phases[:len(model.start_phase)] = model.start_phase
-            knock = hammer_knock(int(note), velocity, self.sample_rate, self._tine_rng, self._tine_variation)
+            knock = hammer_knock(int(note), velocity, self.sample_rate, self._tine_rng, self._tine_variation,
+                                 self.piano_body)
             if voice.tine_knock is not None:
                 rest = voice.tine_knock[voice.tine_knock_pos:]
                 knock = knock.copy()
@@ -3414,6 +3423,8 @@ class SynthEngine:
                             self.tine_voicing = min(1.0, max(0.0, float(v)))
                         elif k == 'tine_thickness':
                             self.tine_thickness = min(1.0, max(0.0, float(v)))
+                        elif k in ('piano_hardness', 'piano_detune', 'piano_body', 'piano_stiffness'):
+                            setattr(self, k, min(1.0, max(0.0, float(v))))
                         elif k == 'filter_drive':
                             self.filter_drive        = float(v)
                             self.filter_drive_target = float(v)
@@ -3665,7 +3676,7 @@ class SynthEngine:
         They are swapped in while notes are handled and rendered, so what the
         player stored is still there when another waveform is chosen.
         """
-        if self.waveform != "tine" or self._IS_ARM:
+        if self.waveform not in ("tine", "piano_string") or self._IS_ARM:
             return {}
         held = {name: TINE_FIXED[name]
                 for name in ("filter_routing", "lfo_target", "voice_type", "rank2_enabled")}
@@ -5998,6 +6009,10 @@ class SynthEngine:
             "tine_knock":     self.tine_knock,
             "tine_voicing":   self.tine_voicing,
             "tine_thickness": self.tine_thickness,
+            "piano_hardness":  self.piano_hardness,
+            "piano_detune":    self.piano_detune,
+            "piano_body":      self.piano_body,
+            "piano_stiffness": self.piano_stiffness,
             "attack":         self.attack,
             "decay":          self.decay,
             "sustain":        self.sustain,

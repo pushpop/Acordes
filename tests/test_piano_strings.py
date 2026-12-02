@@ -147,3 +147,85 @@ def test_the_level_is_near_the_other_waves():
     level = float(np.sqrt(np.mean(audio[int(0.02 * RATE):] ** 2)))
     assert 0.2 < level < 0.7
     assert np.abs(audio).max() < 2.5          # the strike is peaky; the output stage rounds it off
+
+
+# ── Voicing knobs: each sits at 0.5 for the sound above ──────────
+
+def voiced(**knobs):
+    return strike_model(60, 0.7, frequency(60), 0.5, RATE, np.random.default_rng(1), 0.0, **knobs)
+
+
+def test_the_voicing_knobs_at_the_middle_change_nothing():
+    plain = strike(note=60, velocity=0.7)
+    middle = voiced(hardness=0.5, detune=0.5, body=0.5, stiffness=0.5)
+    assert np.allclose(plain.amps, middle.amps) and np.allclose(plain.freq_scale, middle.freq_scale)
+    assert np.allclose(plain.string_cents, middle.string_cents)
+
+
+def test_harder_felt_is_brighter_at_the_same_touch():
+    soft, hard = voiced(hardness=0.1), voiced(hardness=0.9)
+    reach = lambda m: float((m.amps ** 2 * m.freq_scale).sum() / (m.amps ** 2).sum())
+    assert reach(hard) > reach(soft) * 1.4
+
+
+def test_detune_zero_makes_clean_unisons_and_one_makes_them_wide():
+    clean, wide = voiced(detune=0.0), voiced(detune=1.0)
+    assert np.allclose(clean.string_cents, 0.0)
+    assert np.ptp(wide.string_cents) > 2 * np.ptp(voiced(detune=0.5).string_cents) * 0.9
+
+
+def test_stiffness_stretches_the_partials():
+    loose, stiff = voiced(stiffness=0.0), voiced(stiffness=1.0)
+    assert stiff.freq_scale[7] > loose.freq_scale[7] * 1.01
+    assert loose.freq_scale[7] < voiced().freq_scale[7] < stiff.freq_scale[7]
+
+
+def test_body_scales_the_soundboard_colour_and_the_knock():
+    dry, wet = voiced(body=0.0), voiced(body=1.0)
+    shared = min(len(dry.amps), len(wet.amps))
+    assert not np.allclose(dry.amps[:shared], wet.amps[:shared])
+    quiet = hammer_knock(60, 0.8, RATE, np.random.default_rng(3), 0.0, body=0.0)
+    loud = hammer_knock(60, 0.8, RATE, np.random.default_rng(3), 0.0, body=1.0)
+    assert np.abs(loud).max() > np.abs(quiet).max() * 2
+
+
+# ── The sound builds up, and thick strings glide ─────────────────
+
+def level_at(audio, hz, start, end):
+    part = audio[int(start * RATE):int(end * RATE)]
+    t = np.arange(len(part)) / RATE
+    return float(abs(np.dot(part * np.hanning(len(part)), np.exp(-2j * np.pi * hz * t))))
+
+
+def test_the_low_partials_build_up_over_a_few_tens_of_milliseconds():
+    model = strike(note=40, velocity=0.8)
+    audio = play(model, note=40, seconds=0.4)
+    f = frequency(40)
+    assert level_at(audio, f, 0.0, 0.012) < 0.5 * level_at(audio, f, 0.05, 0.062)
+
+
+def test_higher_partials_and_higher_keys_build_up_sooner():
+    assert strike(note=40).rise_tau[0] > strike(note=40).rise_tau[6]
+    assert strike(note=40).rise_tau[0] > strike(note=84).rise_tau[0] * 3
+    assert strike(note=40, velocity=0.2).rise_tau[0] > strike(note=40, velocity=1.0).rise_tau[0]
+
+
+def test_a_thick_string_struck_hard_starts_a_little_sharp_and_settles():
+    hard, soft = strike(note=36, velocity=1.0), strike(note=36, velocity=0.2)
+    assert hard.glide > soft.glide > 0.0
+    assert strike(note=84, velocity=1.0).glide == 0.0
+    assert hard.glide_tau > 0.05
+    audio = play(hard, note=36, seconds=1.2)
+    f = frequency(36)
+    def pitch(a, b):
+        part = audio[int(a * RATE):int(b * RATE)]
+        mags = np.abs(np.fft.rfft(part * np.hanning(len(part)), 1 << 18))
+        freqs = np.fft.rfftfreq(1 << 18, 1 / RATE)
+        near = (freqs > f * 0.98) & (freqs < f * 1.02)
+        return freqs[near][np.argmax(mags[near])]
+    assert pitch(0.0, 0.15) > pitch(0.9, 1.2) * 1.0004
+
+
+def test_thick_strings_lose_their_highs_faster():
+    ratio = lambda note: strike(note=note).slow_tau[5] / strike(note=note).slow_tau[0]
+    assert ratio(33) < ratio(70)

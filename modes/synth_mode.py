@@ -350,6 +350,12 @@ class SynthMode(Widget):
                    "Thickness": "tine_thickness"}
     _TINE_OSCILLATOR_PARAMS = ["Wave", "Voicing", "Bark", "Knock", "Thickness",
                                "Octave", "Drive", "P.Decay"]
+    # The piano string waveform has four knobs of its own in the same four rows
+    _PIANO_KNOBS = {"Hardness": "piano_hardness", "Detune": "piano_detune", "Body": "piano_body",
+                    "Stiffness": "piano_stiffness"}
+    _PIANO_OSCILLATOR_PARAMS = ["Wave", "Hardness", "Detune", "Body", "Stiffness",
+                                "Octave", "Drive", "P.Decay"]
+    _ALL_KNOBS = {**_TINE_KNOBS, **_PIANO_KNOBS}
     _TINE_KNOB_STEP = 0.05
     # Rows the tine waveform holds still (see music/tine_rules.py). Each is dimmed,
     # marked "fixed" and skipped by the cursor: row name → (text, value widget)
@@ -393,6 +399,10 @@ class SynthMode(Widget):
         "Bark": ("tine_bark", 0.0, 1.0, False),
         "Knock": ("tine_knock", 0.0, 1.0, False),
         "Thickness": ("tine_thickness", 0.0, 1.0, False),
+        "Hardness": ("piano_hardness", 0.0, 1.0, False),
+        "Detune": ("piano_detune", 0.0, 1.0, False),
+        "Body": ("piano_body", 0.0, 1.0, False),
+        "Stiffness": ("piano_stiffness", 0.0, 1.0, False),
         "Octave": ("DISCRETE_RANGE", -2, 2, "octave"),
         "Drive": ("filter_drive", 0.5, 8.0, False),
         "HPF Cut": ("hpf_cutoff", 20.0, 5000.0, True),
@@ -471,6 +481,10 @@ class SynthMode(Widget):
         self.tine_knock = params.get("tine_knock", 0.5)
         self.tine_voicing = params.get("tine_voicing", 0.33)
         self.tine_thickness = params.get("tine_thickness", 0.5)
+        self.piano_hardness = params.get("piano_hardness", 0.5)
+        self.piano_detune = params.get("piano_detune", 0.5)
+        self.piano_body = params.get("piano_body", 0.5)
+        self.piano_stiffness = params.get("piano_stiffness", 0.5)
         self._focus_name: Optional[str] = None   # the row the cursor was last put on
         self.sine_mix   = params.get("sine_mix", 0.0)
         self._take_rank2(params)
@@ -724,7 +738,7 @@ class SynthMode(Widget):
                     self.noise_display = Label(self._fmt_knob(self.noise_level, 0.0, 1.0, f"{int(self.noise_level * 100)}%"), classes="control-value", id="noise-display")
                     yield self.noise_display
                     if not self._IS_ARM:
-                        for name in self._TINE_KNOBS:
+                        for name in self._ALL_KNOBS:
                             yield Label(self._fmt_tine_label(name), classes="control-label",
                                         id=f"lbl-tine-{name.lower()}")
                             yield Label(self._fmt_tine_bar(name), classes="control-value",
@@ -1314,7 +1328,7 @@ class SynthMode(Widget):
             try:
                 lbl = self.query_one(f"#{self._row_label_id(section, name)}", Label)
                 active = (self._focus_section == section and self._focus_param == idx)
-                if name in self._TINE_KNOBS:
+                if name in self._ALL_KNOBS:
                     lbl.update(self._fmt_tine_label(name, active=active))
                 else:
                     lbl.update(self._row_label(self._row_text(section, name), "",
@@ -1323,7 +1337,11 @@ class SynthMode(Widget):
                 pass
 
     def _tine_active(self) -> bool:
-        return self.waveform == "tine" and not self._IS_ARM
+        return self.waveform in ("tine", "piano_string") and not self._IS_ARM
+
+    def _knobs(self) -> dict:
+        """The oscillator knobs of the waveform now chosen: row name → parameter."""
+        return self._PIANO_KNOBS if self.waveform == "piano_string" else self._TINE_KNOBS
 
     def _params_of(self, section: Optional[str]) -> list:
         """The rows of a section that can be selected, top to bottom."""
@@ -1331,7 +1349,7 @@ class SynthMode(Widget):
         if not self._tine_active():
             return rows
         if section == "oscillator":
-            return self._TINE_OSCILLATOR_PARAMS
+            return self._PIANO_OSCILLATOR_PARAMS if self.waveform == "piano_string" else self._TINE_OSCILLATOR_PARAMS
         locked = self._TINE_LOCKED.get(section, {})
         return [name for name in rows if name not in locked]
 
@@ -1342,7 +1360,7 @@ class SynthMode(Widget):
         return name
 
     def _row_label_id(self, section: str, name: str) -> str:
-        if name in self._TINE_KNOBS:
+        if name in self._ALL_KNOBS:
             return f"lbl-tine-{name.lower()}"
         # Other rows are numbered by their place in the section's usual list
         return f"lbl-{section.replace('_', '-')}-{self._SECTION_PARAMS[section].index(name)}"
@@ -1351,17 +1369,20 @@ class SynthMode(Widget):
         """Show the controls that belong to the current waveform."""
         if self._IS_ARM:
             return
-        tine = self.waveform == "tine"
+        tine = self._tine_active()
+        shown_knobs = self._knobs()
         usual = ["#lbl-oscillator-1", "#noise-display",
                  "#lbl-oscillator-shape", "#waveform-shape-display"]
-        knobs = [selector for name in self._TINE_KNOBS
-                 for selector in (f"#lbl-tine-{name.lower()}", f"#tine-{name.lower()}-bar")]
         found = False
-        for selectors, shown in ((usual, not tine), (knobs, tine)):
-            for selector in selectors:
+        for selector in usual:
+            for widget in self.query(selector):
+                found = True
+                widget.display = not tine
+        for name in self._ALL_KNOBS:
+            for selector in (f"#lbl-tine-{name.lower()}", f"#tine-{name.lower()}-bar"):
                 for widget in self.query(selector):
                     found = True
-                    widget.display = shown
+                    widget.display = tine and name in shown_knobs
         if not found:
             return
         # The values and the dimming depend on the waveform
@@ -1684,7 +1705,7 @@ class SynthMode(Widget):
                 self._do_adjust_filter_drive(direction)
             elif name == "P.Decay":
                 self._do_adjust_partial_decay(direction)
-            elif name in self._TINE_KNOBS:
+            elif name in self._ALL_KNOBS:
                 self._do_adjust_tine_knob(name, direction)
         # FILTER
         elif sec == "filter":
@@ -1757,20 +1778,20 @@ class SynthMode(Widget):
     def _do_adjust_tine_knob(self, name: str, direction: str = "up"):
         """Turn one of the tine knobs a step (0.0 - 1.0)."""
         step = self._TINE_KNOB_STEP if direction == "up" else -self._TINE_KNOB_STEP
-        value = getattr(self, self._TINE_KNOBS[name]) + step
+        value = getattr(self, self._ALL_KNOBS[name]) + step
         self._set_tine_knob(name, round(min(1.0, max(0.0, value)), 2))
         self._mark_dirty()
         self._autosave_state()
 
     def _set_tine_knob(self, name: str, value: float) -> None:
-        key = self._TINE_KNOBS[name]
+        key = self._ALL_KNOBS[name]
         setattr(self, key, value)
         self.synth_engine.update_parameters(**{key: value})
         self._refresh_tine_knobs()
 
     def _refresh_tine_knobs(self) -> None:
         params = self._params_of("oscillator")
-        for name in self._TINE_KNOBS:
+        for name in self._ALL_KNOBS:
             active = (self._focus_section == "oscillator" and self._focus_param < len(params)
                       and params[self._focus_param] == name)
             for widget in self.query(f"#lbl-tine-{name.lower()}"):
@@ -2346,6 +2367,10 @@ class SynthMode(Widget):
         self.tine_knock    = params.get("tine_knock",    self.tine_knock)
         self.tine_voicing  = params.get("tine_voicing",  self.tine_voicing)
         self.tine_thickness = params.get("tine_thickness", self.tine_thickness)
+        self.piano_hardness = params.get("piano_hardness", self.piano_hardness)
+        self.piano_detune = params.get("piano_detune", self.piano_detune)
+        self.piano_body = params.get("piano_body", self.piano_body)
+        self.piano_stiffness = params.get("piano_stiffness", self.piano_stiffness)
         self.amp_level  = params.get("amp_level", self.amp_level)
         self.cutoff        = params.get("cutoff",        self.cutoff)
         self.hpf_cutoff    = params.get("hpf_cutoff",    self.hpf_cutoff)
@@ -2411,6 +2436,10 @@ class SynthMode(Widget):
             tine_knock=self.tine_knock,
             tine_voicing=self.tine_voicing,
             tine_thickness=self.tine_thickness,
+            piano_hardness=self.piano_hardness,
+            piano_detune=self.piano_detune,
+            piano_body=self.piano_body,
+            piano_stiffness=self.piano_stiffness,
             sine_mix=self.sine_mix,
             # The ARM build keeps playing without the layer, as it always has
             **({} if self._IS_ARM else {name: getattr(self, name) for name in self._RANK2_OFF}),
@@ -2471,6 +2500,10 @@ class SynthMode(Widget):
             "tine_knock":      self.tine_knock,
             "tine_voicing":    self.tine_voicing,
             "tine_thickness":  self.tine_thickness,
+            "piano_hardness":  self.piano_hardness,
+            "piano_detune":    self.piano_detune,
+            "piano_body":      self.piano_body,
+            "piano_stiffness": self.piano_stiffness,
             "amp_level":       self.amp_level,
             "master_volume":   self.master_volume,
             "cutoff":          self.cutoff,
@@ -2588,6 +2621,10 @@ class SynthMode(Widget):
         "tine_bark":      0.5,
         "tine_knock":     0.5,
         "tine_thickness": 0.5,
+        "piano_hardness": 0.5,
+        "piano_detune":   0.5,
+        "piano_body":     0.5,
+        "piano_stiffness": 0.5,
         "rank2_enabled":  False,
         "octave":         0,
         "filter_drive":   1.0,
@@ -2665,8 +2702,8 @@ class SynthMode(Widget):
                 if self.waveform_display: self.waveform_display.update(self._fmt_waveform())
                 if self.waveform_shape_display: self.waveform_shape_display.update(self._fmt_waveform_shape())
                 self._sync_tine_rows()
-            elif name in self._TINE_KNOBS:
-                self._set_tine_knob(name, ini[self._TINE_KNOBS[name]])
+            elif name in self._ALL_KNOBS:
+                self._set_tine_knob(name, ini[self._ALL_KNOBS[name]])
             elif name == "Noise":
                 self.noise_level = ini["noise_level"]
                 _push_and_refresh("noise_level", "noise_display",
@@ -3401,7 +3438,7 @@ class SynthMode(Widget):
 
     def _roll_tine(self) -> None:
         """Random settings for the electric piano, among the controls it leaves open."""
-        for name in self._TINE_KNOBS.values():
+        for name in self._knobs().values():
             setattr(self, name, round(random.uniform(0.0, 1.0), 2))
         self.partial_decay = round(random.uniform(0.2, 0.8), 2)
         self.amp_level = 0.95
@@ -3464,7 +3501,7 @@ class SynthMode(Widget):
                 if self.waveform_display: self.waveform_display.update(self._fmt_waveform())
                 if self.waveform_shape_display: self.waveform_shape_display.update(self._fmt_waveform_shape())
                 self._sync_tine_rows()
-            elif name in self._TINE_KNOBS:
+            elif name in self._ALL_KNOBS:
                 self._set_tine_knob(name, round(random.uniform(0.0, 1.0), 2))
             elif name == "Octave":
                 self.octave = random.choices([-2, -1, 0, 1, 2], weights=[1, 2, 4, 2, 1])[0]
@@ -3748,13 +3785,13 @@ class SynthMode(Widget):
 
     def _fmt_tine_label(self, name: str, active: bool = False) -> str:
         """The row label of a tine knob, with its value on the right."""
-        value = f"{round(getattr(self, self._TINE_KNOBS[name]) * 100)}%"
+        value = f"{round(getattr(self, self._ALL_KNOBS[name]) * 100)}%"
         if name == "Voicing":
             value += " warm"
         return self._row_label(name, value, active=active)
 
     def _fmt_tine_bar(self, name: str) -> str:
-        value = getattr(self, self._TINE_KNOBS[name])
+        value = getattr(self, self._ALL_KNOBS[name])
         return self._fmt_knob(value, 0.0, 1.0, "").split("\n")[0]
 
     # ── Arc-sweep inline knob ─────────────────────────────────────
