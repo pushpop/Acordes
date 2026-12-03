@@ -7,7 +7,8 @@ from textual.containers import Container, Vertical, Horizontal
 from textual.widgets import Header, Footer, Static, ListView, ListItem, Label
 from textual.binding import Binding
 from components.header_widget import HeaderWidget
-from music.humanize import HUMANIZE_LEVELS
+from music.humanize import FEEL_LEVELS
+from music.personal_curve import personal_table
 from typing import TYPE_CHECKING, Optional, Callable, List, Tuple
 
 if TYPE_CHECKING:
@@ -222,7 +223,7 @@ class ConfigMode(Screen):
 
     #humanize-list {
         width: 100%;
-        height: 6;
+        height: 8;
         border: solid #ffd700;
         margin: 0 0 0 0;
     }
@@ -304,6 +305,8 @@ class ConfigMode(Screen):
         self.pending_device: Optional[str] = None
 
         self.velocity_curves = ["Linear", "Soft", "Normal", "Strong", "Very Strong"]
+        if not self._IS_ARM and personal_table():
+            self.velocity_curves.append("Personal")     # built from tools/velocity_log.py
         self.pending_curve = config_manager.get_velocity_curve()
         # Human unevenness added to keyboard velocity (desktop only)
         self.pending_humanize: str = "Off" if self._IS_ARM else config_manager.get_velocity_humanize()
@@ -346,7 +349,7 @@ class ConfigMode(Screen):
                     yield ListView(id="curve-list")
                     yield Label("", id="selected-curve")
                     if not self._IS_ARM:
-                        yield Label("HUMANIZE VELOCITY", id="humanize-label")
+                        yield Label("HUMANIZE / STEADY VELOCITY", id="humanize-label")
                         yield ListView(id="humanize-list")
                         yield Label("", id="selected-humanize")
 
@@ -758,18 +761,18 @@ class ConfigMode(Screen):
         label.update(f"Selected: {self.pending_curve}")
 
     def refresh_humanize_list(self):
-        """Refresh the humanize velocity list (desktop only)."""
+        """Refresh the humanize and steady velocity list (desktop only)."""
         list_view = self.query_one("#humanize-list", ListView)
         list_view.clear()
-        for level in HUMANIZE_LEVELS:
+        for level in FEEL_LEVELS:
             marker = "☑" if level == self.pending_humanize else "☐"
             list_view.append(ListItem(Label(f"{marker} {level}")))
         self.query_one("#selected-humanize", Label).update(f"Selected: {self.pending_humanize}")
 
     def _select_humanize(self):
-        """Apply the highlighted humanize level."""
+        """Apply the highlighted velocity feel."""
         list_view = self.query_one("#humanize-list", ListView)
-        levels = list(HUMANIZE_LEVELS)
+        levels = list(FEEL_LEVELS)
         if list_view.index is not None and 0 <= list_view.index < len(levels):
             self.pending_humanize = levels[list_view.index]
             self.config_manager.set_velocity_humanize(self.pending_humanize)
@@ -843,7 +846,7 @@ class ConfigMode(Screen):
         elif current == "#curve-list" and not self._IS_ARM:
             next_id = "#humanize-list"
             self.query_one("#humanize-list", ListView).index = (
-                list(HUMANIZE_LEVELS).index(self.pending_humanize) if self.pending_humanize in HUMANIZE_LEVELS else 0)
+                FEEL_LEVELS.index(self.pending_humanize) if self.pending_humanize in FEEL_LEVELS else 0)
         elif current == "#humanize-list":
             next_id = "#oversample-list"
             self.query_one("#oversample-list", ListView).index = 0 if self.pending_oversampling else 1

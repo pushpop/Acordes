@@ -49,6 +49,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 **Quitting after a MIDI keyboard was unplugged** (Windows) - Acordes no longer exits with error -1073740940. A keyboard that is gone is left for Windows to reclaim instead of being closed, and a port that fails to close is never closed a second time.
 
+**Personal velocity curve** (desktop only) - appears in Config once `tools/velocity_log.py` has recorded your keyboard. Your own very soft/soft, medium, hard and very hard playing and the lightest touch your keyboard sends are mapped to where the piano hammer should be, joined smoothly. Recording again updates it.
+
+**Steady velocity** (desktop only) - Steady Light and Steady Strong, in the same Config list as Humanize, draw a stray note (more than 10 MIDI steps from the notes just before it) part of the way back. Ordinary unevenness, a strength you keep up and the first notes after a rest are left alone.
+
 ### Fixed
 
 **Tambor per-pattern settings and drum editor** (desktop only) - ARM keeps the previous behaviour:

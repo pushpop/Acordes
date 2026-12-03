@@ -12,7 +12,8 @@ from config_manager import ConfigManager
 from midi import input_handler
 from midi.input_handler import MIDIInputHandler
 from modes.config_mode import ConfigMode
-from music.humanize import HUMANIZE_LEVELS, VelocityHumanizer
+from music import personal_curve
+from music.humanize import FEEL_LEVELS, HUMANIZE_LEVELS, STEADY_LEVELS, VelocityHumanizer
 
 
 class Clock:
@@ -161,3 +162,83 @@ def test_the_arm_config_screen_has_no_humanize(monkeypatch):
         assert not screen.query("#humanize-list")
 
     on_config_screen(check, True, monkeypatch)
+
+
+# ── Steadying ────────────────────────────────────────────────────
+
+def phrase(velocities, level, gap=0.25, seed=5):
+    h, clock = humanizer(seed)
+    out = []
+    for v in velocities:
+        clock.now += gap
+        out.append(h.apply(v, level))
+    return out
+
+
+def test_steadying_sits_in_the_same_list_after_humanize():
+    assert STEADY_LEVELS == {"Steady Light": 0.35, "Steady Strong": 0.6}
+    assert list(FEEL_LEVELS) == ["Off", "Subtle", "Natural", "Expressive", "Steady Light", "Steady Strong"]
+
+
+@pytest.mark.parametrize("level, share", STEADY_LEVELS.items())
+def test_a_stray_note_is_drawn_towards_its_neighbours(level, share):
+    high = phrase([70, 70, 70, 70, 120], level)[-1]
+    low = phrase([70, 70, 70, 70, 20], level)[-1]
+    assert high == round(120 - share * (50 - 10)) and low == round(20 + share * (50 - 10))
+
+
+def test_ordinary_unevenness_is_left_alone():
+    played_ones = [70, 74, 66, 77, 63, 70, 75]
+    assert phrase(played_ones, "Steady Strong") == played_ones
+
+
+def test_a_new_strength_that_is_kept_up_is_soon_taken_as_meant():
+    out = phrase([40, 40, 40, 40, 100, 100, 100, 100, 100], "Steady Strong")
+    assert out[4] < 75 and out[-1] == 100
+
+
+def test_after_a_rest_nothing_is_held_against_the_next_note():
+    h, clock = humanizer()
+    for v in (40, 40, 40, 40):
+        clock.now += 0.2
+        h.apply(v, "Steady Strong")
+    clock.now += 10.0
+    assert h.apply(110, "Steady Strong") == 110
+
+
+def test_the_first_notes_of_all_are_left_alone():
+    assert phrase([20, 120], "Steady Strong") == [20, 120]
+
+
+# ── The Config screen ────────────────────────────────────────────
+
+def curves_shown(screen):
+    return [str(item.query_one("Label").render()) for item in screen.query_one("#curve-list", ListView).children]
+
+
+@pytest.mark.parametrize("recorded, arm", [(True, False), (False, False), (True, True)])
+def test_personal_is_offered_only_with_a_recording_on_the_desktop(tmp_path, monkeypatch, recorded, arm):
+    path = tmp_path / "velocity_log.json"
+    if recorded:
+        path.write_text('{"notes": {"soft": [[60, 30]], "medium": [[60, 64]], "hard": [[60, 90]]}}')
+    monkeypatch.setattr(personal_curve, "LOG_PATH", path)
+    monkeypatch.setattr(personal_curve, "IS_ARM", arm)
+
+    async def check(screen, pilot, config):
+        await pilot.pause()
+        assert any("Personal" in text for text in curves_shown(screen)) == (recorded and not arm)
+
+    on_config_screen(check, arm, monkeypatch)
+
+
+def test_steadying_can_be_chosen_in_config(monkeypatch):
+    async def check(screen, pilot, config):
+        chooser = screen.query_one("#humanize-list", ListView)
+        assert len(chooser.children) == len(FEEL_LEVELS)
+        chooser.focus()
+        await pilot.pause()
+        chooser.index = list(FEEL_LEVELS).index("Steady Light")
+        screen.action_select_item()
+        config.set_velocity_humanize.assert_called_with("Steady Light")
+
+    on_config_screen(check, False, monkeypatch)

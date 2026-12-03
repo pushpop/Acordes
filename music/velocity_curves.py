@@ -3,6 +3,8 @@
 
 import math
 
+from music.personal_curve import personal_table
+
 # ---------------------------------------------------------------------------
 # Build 128-entry lookup tables (index = raw MIDI velocity 0-127,
 # value = output MIDI velocity 0-127).
@@ -85,11 +87,13 @@ def apply_curve(raw_velocity: int, curve_name: str) -> int:
 
     Args:
         raw_velocity: Input MIDI velocity (0-127).
-        curve_name:   One of "Linear", "Soft", "Normal", "Strong", "Very Strong".
+        curve_name:   One of "Linear", "Soft", "Normal", "Strong", "Very Strong", or "Personal"
+                      (the player's own, see personal_curve; Linear without a recording).
 
     Returns:
         Remapped MIDI velocity (0-127).
     """
-    table = VELOCITY_CURVES.get(curve_name, VELOCITY_CURVES["Linear"])
+    table = personal_table() if curve_name == "Personal" else VELOCITY_CURVES.get(curve_name)
+    table = table or VELOCITY_CURVES["Linear"]
     idx = max(0, min(127, raw_velocity))
     return table[idx]
