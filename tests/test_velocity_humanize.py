@@ -181,10 +181,22 @@ def test_steadying_sits_in_the_same_list_after_humanize():
 
 
 @pytest.mark.parametrize("level, share", STEADY_LEVELS.items())
-def test_a_stray_note_is_drawn_towards_its_neighbours(level, share):
-    high = phrase([70, 70, 70, 70, 120], level)[-1]
-    low = phrase([70, 70, 70, 70, 20], level)[-1]
-    assert high == round(120 - share * (50 - 10)) and low == round(20 + share * (50 - 10))
+def test_a_loud_spike_is_drawn_towards_the_notes_before_it(level, share):
+    assert phrase([70, 70, 70, 70, 120], level)[-1] == round(120 - share * (50 - 10))
+
+
+@pytest.mark.parametrize("level", STEADY_LEVELS)
+def test_a_soft_note_is_always_played_as_meant(level):
+    assert phrase([90, 95, 88, 92, 90, 40], level)[-1] == 40
+    assert phrase([90, 95, 88, 92, 90, 8], level)[-1] == 8
+
+
+def test_coming_back_from_a_soft_passage_is_no_spike():
+    assert phrase([90, 90, 40, 40, 40, 90], "Steady Strong")[-1] == 90
+
+
+def test_one_spike_does_not_excuse_the_next():
+    assert phrase([60, 60, 60, 60, 120, 60, 120], "Steady Strong")[-1] < 120
 
 
 def test_ordinary_unevenness_is_left_alone():

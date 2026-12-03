@@ -29,7 +29,7 @@
   "decay": 0.01,
   "sustain": 1.0,
   "release": 0.45,
-  "vel_depth": 0.95,
+  "vel_depth": 0.75,
   "rank2_enabled": false,
   "rank2_waveform": "sawtooth",
   "rank2_detune": 5.0,

@@ -120,3 +120,17 @@ def test_every_preset_is_about_as_loud_as_the_concert():
     for filename in PIANO_PRESETS:
         level = loudness(played(filename), 0.05, 0.6)
         assert 0.35 * concert < level < 2.0 * concert, filename
+
+
+@pytest.mark.parametrize("filename", PIANO_PRESETS)
+def test_every_preset_answers_the_touch_without_losing_its_soft_notes(filename):
+    def level(velocity):
+        engine = engine_for(filename)
+        engine._tine_variation = 0.0
+        render(engine, 0.3)                       # the controls glide to the preset's settings
+        engine.note_on(60, velocity)
+        return 20.0 * np.log10(loudness(render(engine, 0.4), 0.0, 0.3))
+
+    full = level(127)
+    assert 13.0 < full - level(64) < 23.5
+    assert 20.0 < full - level(20) < 35.0
