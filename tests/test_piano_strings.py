@@ -145,7 +145,7 @@ def test_the_hammer_knock_is_short_and_louder_for_a_harder_key():
 
 
 def test_the_level_is_near_the_other_waves():
-    audio = play(strike(note=60, velocity=0.8), seconds=0.3)
+    audio = play(strike(note=60, velocity=1.0), seconds=0.3)       # the hardest blow
     level = float(np.sqrt(np.mean(audio[int(0.02 * RATE):] ** 2)))
     assert 0.2 < level < 0.7
     assert np.abs(audio).max() < 2.5          # the strike is peaky; the output stage rounds it off

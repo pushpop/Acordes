@@ -7,6 +7,7 @@ from textual.containers import Container, Vertical, Horizontal
 from textual.widgets import Header, Footer, Static, ListView, ListItem, Label
 from textual.binding import Binding
 from components.header_widget import HeaderWidget
+from music.humanize import HUMANIZE_LEVELS
 from typing import TYPE_CHECKING, Optional, Callable, List, Tuple
 
 if TYPE_CHECKING:
@@ -213,6 +214,26 @@ class ConfigMode(Screen):
         margin: 0;
     }
 
+    #humanize-label {
+        width: 100%;
+        color: #ffd700;
+        text-style: bold;
+    }
+
+    #humanize-list {
+        width: 100%;
+        height: 6;
+        border: solid #ffd700;
+        margin: 0 0 0 0;
+    }
+
+    #selected-humanize {
+        width: 100%;
+        content-align: left middle;
+        color: #00ff00;
+        margin: 0;
+    }
+
     #instructions {
         width: 100%;
         content-align: center middle;
@@ -232,7 +253,8 @@ class ConfigMode(Screen):
     # Ordered list of list IDs for LB/RB cycling.
     # Oversampling list is desktop-only; ARM always has it disabled.
     _LIST_IDS = (
-        ["#backend-list", "#audio-list", "#buffer-list", "#device-list", "#curve-list", "#oversample-list"]
+        ["#backend-list", "#audio-list", "#buffer-list", "#device-list", "#curve-list", "#humanize-list",
+         "#oversample-list"]
         if not platform.machine() in ("armv7l", "aarch64")
         else ["#backend-list", "#audio-list", "#buffer-list", "#device-list", "#curve-list"]
     )
@@ -283,6 +305,8 @@ class ConfigMode(Screen):
 
         self.velocity_curves = ["Linear", "Soft", "Normal", "Strong", "Very Strong"]
         self.pending_curve = config_manager.get_velocity_curve()
+        # Human unevenness added to keyboard velocity (desktop only)
+        self.pending_humanize: str = "Off" if self._IS_ARM else config_manager.get_velocity_humanize()
 
         # Oversampling state (desktop only)
         self.pending_oversampling: bool = config_manager.get_oversampling_enabled()
@@ -321,6 +345,10 @@ class ConfigMode(Screen):
                     yield Label("VELOCITY CURVE", id="curve-label")
                     yield ListView(id="curve-list")
                     yield Label("", id="selected-curve")
+                    if not self._IS_ARM:
+                        yield Label("HUMANIZE VELOCITY", id="humanize-label")
+                        yield ListView(id="humanize-list")
+                        yield Label("", id="selected-humanize")
 
                 if not self._IS_ARM:
                     with Vertical(id="oversample-section"):
@@ -350,6 +378,7 @@ class ConfigMode(Screen):
         self.refresh_device_list()
         self.refresh_curve_list()
         if not self._IS_ARM:
+            self.refresh_humanize_list()
             self.refresh_oversample_list()
 
         # Start focus on backend list so user picks driver first
@@ -728,6 +757,24 @@ class ConfigMode(Screen):
         label = self.query_one("#selected-curve", Label)
         label.update(f"Selected: {self.pending_curve}")
 
+    def refresh_humanize_list(self):
+        """Refresh the humanize velocity list (desktop only)."""
+        list_view = self.query_one("#humanize-list", ListView)
+        list_view.clear()
+        for level in HUMANIZE_LEVELS:
+            marker = "☑" if level == self.pending_humanize else "☐"
+            list_view.append(ListItem(Label(f"{marker} {level}")))
+        self.query_one("#selected-humanize", Label).update(f"Selected: {self.pending_humanize}")
+
+    def _select_humanize(self):
+        """Apply the highlighted humanize level."""
+        list_view = self.query_one("#humanize-list", ListView)
+        levels = list(HUMANIZE_LEVELS)
+        if list_view.index is not None and 0 <= list_view.index < len(levels):
+            self.pending_humanize = levels[list_view.index]
+            self.config_manager.set_velocity_humanize(self.pending_humanize)
+            self.refresh_humanize_list()
+
     def refresh_oversample_list(self):
         """Refresh the oversampling toggle list (desktop only)."""
         list_view = self.query_one("#oversample-list", ListView)
@@ -767,7 +814,7 @@ class ConfigMode(Screen):
         return "#backend-list"
 
     def action_toggle_list_focus(self):
-        """Tab — cycle focus: backend -> audio -> buffer -> midi -> curve -> backend."""
+        """Tab — cycle focus: backend -> audio -> buffer -> midi -> curve -> humanize -> backend."""
         current = self._focused_list_id()
 
         if current == "#backend-list":
@@ -794,6 +841,10 @@ class ConfigMode(Screen):
             if self.pending_curve in self.velocity_curves:
                 self.query_one("#curve-list", ListView).index = self.velocity_curves.index(self.pending_curve)
         elif current == "#curve-list" and not self._IS_ARM:
+            next_id = "#humanize-list"
+            self.query_one("#humanize-list", ListView).index = (
+                list(HUMANIZE_LEVELS).index(self.pending_humanize) if self.pending_humanize in HUMANIZE_LEVELS else 0)
+        elif current == "#humanize-list":
             next_id = "#oversample-list"
             self.query_one("#oversample-list", ListView).index = 0 if self.pending_oversampling else 1
         else:
@@ -819,6 +870,8 @@ class ConfigMode(Screen):
             self._select_device()
         elif current == "#curve-list":
             self._select_curve()
+        elif current == "#humanize-list":
+            self._select_humanize()
         elif current == "#oversample-list":
             self._select_oversample()
 

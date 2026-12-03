@@ -6,6 +6,7 @@ import numpy as np
 from scipy.signal import butter, lfilter
 
 from music.feedback_lines import QUIET, FeedbackLines, lean_of
+from music.piano_hammer import hammer_gain, hammer_strength
 
 # All-pass delays (samples at 48 kHz): the parts of a two metre board are not all the same distance
 # away, so a blow arrives smeared over a few thousandths of a second. Both ears hear it alike; the
@@ -151,7 +152,7 @@ class PlayerSeat:
         return out_left.astype(np.float32), out_right.astype(np.float32)
 
 
-def keybed_thump(velocity: float, sample_rate: int) -> np.ndarray:
+def keybed_thump(velocity: float, sample_rate: int, vel_depth: float = 1.0) -> np.ndarray:
     """The key coming to rest on its bed, close to the player: a short, low, wooden thud."""
     velocity = float(np.clip(velocity, 0.0, 1.0))
     t = np.arange(int(_THUMP_SECONDS * sample_rate)) / sample_rate
@@ -161,4 +162,5 @@ def keybed_thump(velocity: float, sample_rate: int) -> np.ndarray:
     thud = np.sin(2.0 * np.pi * _THUMP_HZ * t) + 1.5 * wood / np.abs(wood).max()
     shape = np.minimum(t / 0.004, 1.0) * np.exp(-t / 0.014) * np.clip((_THUMP_SECONDS - t) / 0.01, 0.0, 1.0)
     thud = thud * shape
-    return (thud / np.abs(thud).max() * _THUMP_LEVEL * velocity ** 1.6).astype(np.float32)
+    loudest = _THUMP_LEVEL * hammer_gain(velocity, vel_depth) * hammer_strength(velocity) ** 0.6
+    return (thud / np.abs(thud).max() * loudest).astype(np.float32)

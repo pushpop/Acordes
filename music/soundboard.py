@@ -4,6 +4,8 @@ import math
 
 import numpy as np
 
+from music.piano_hammer import hammer_gain
+
 _MODES = 40
 _LOWEST_HZ, _HIGHEST_HZ = 60.0, 2000.0
 # Time constants of the modes: the low ones are lightly damped, the high ones die fast
@@ -33,7 +35,7 @@ class Soundboard:
         self._table = (np.sin(2.0 * math.pi * self.freqs[:, None] * t[None, :])
                        * np.exp(-t[None, :] / self.taus[:, None])).astype(np.float32)
 
-    def strike(self, note: int, velocity: float, body: float) -> np.ndarray:
+    def strike(self, note: int, velocity: float, body: float, vel_depth: float = 1.0) -> np.ndarray:
         """How strongly one blow rings each mode.
 
         The hammer's pulse is shorter (so reaches higher modes) on a harder blow and in the
@@ -47,7 +49,7 @@ class Soundboard:
         shape = 0.35 + 0.65 * np.abs(np.sin(math.pi * (np.arange(_MODES) + 1) * place * 1.7
                                             + self._shape_phase))
         amps = self._weight * pulse * shape
-        touch = 0.2 + 0.8 * velocity ** 1.4
+        touch = hammer_gain(velocity, vel_depth)
         return (amps / np.sqrt(np.sum(amps ** 2)) * _LEVEL * touch * (0.1 + 1.8 * body)).astype(np.float32)
 
     def render(self, amps: np.ndarray, position: int, frame_count: int) -> np.ndarray:

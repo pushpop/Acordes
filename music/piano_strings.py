@@ -6,12 +6,13 @@ from typing import Dict, Optional, Tuple
 
 import numpy as np
 
+from music.piano_hammer import felt_cutoff, felt_slope, hammer_gain, hammer_strength
+
 _TRANSVERSE_MOST = 32             # partials of the string's sideways motion
 MAX_PARTIALS = 41                  # and room for the longitudinal and phantom ones
 _CONTROL_STEP = 32                 # samples between the points where the slow motion is worked out
 _NYQUIST_SHARE = 0.45
 _TARGET_RMS = 0.40                 # level of a note at its start, close to the other waves
-_FELT_FLOOR_HZ, _FELT_SPAN_HZ = 450.0, 9500.0
 _DAMPER_SECONDS = 0.35             # how fast the damper takes the second partial; the nth is (n-1) times faster
 _KNOCK_SECONDS = 0.08
 
@@ -127,14 +128,16 @@ def body_gain(frequencies: np.ndarray) -> np.ndarray:
 def strike_model(note: int, velocity: float, frequency: float, partial_decay: float,
                  sample_rate: int, rng: np.random.Generator, variation: float = 1.0,
                  hardness: float = 0.5, detune: float = 0.5, body: float = 0.5,
-                 stiffness: float = 0.5, tune_cents: Optional[float] = None) -> StringStrike:
+                 stiffness: float = 0.5, tune_cents: Optional[float] = None,
+                 vel_depth: float = 1.0) -> StringStrike:
     """Work out one strike: strings, spectrum from the touch, and how each partial rings.
 
     The four voicing knobs run 0 to 1 and sound as before at 0.5: felt hardness, how far
     the unison strings are out of tune, how much the soundboard colours the tone, and
     how stiff the strings are (how far the partials stretch above exact multiples).
     `tune_cents` is where the key is tuned against equal temperament (see piano_tuning);
-    without it the key is tuned as a tuner would, in equal temperament.
+    without it the key is tuned as a tuner would, in equal temperament. `vel_depth` is how much
+    the key's velocity sets the loudness (see piano_hammer).
     """
     velocity = float(np.clip(velocity, 0.0, 1.0))
     strings = string_count(note)
@@ -155,13 +158,13 @@ def strike_model(note: int, velocity: float, frequency: float, partial_decay: fl
 
     # Spectrum: the hammer's place on the string, the felt (softer playing is duller), the soundboard
     point = float(np.interp(note, _STRIKE_MIDI, _STRIKE_POINT)) * jitter(0.06)
-    felt_hz = (_FELT_FLOOR_HZ + _FELT_SPAN_HZ * velocity ** 1.8) * 2.0 ** ((hardness - 0.5) * 3.0)
+    felt_hz = felt_cutoff(note, velocity) * 2.0 ** ((hardness - 0.5) * 3.0)
     amps = (np.abs(np.sin(math.pi * n * point)) / n ** 0.85
-            / (1.0 + (hz / felt_hz) ** 2) ** 1.2 * body_gain(hz) ** (2.0 * body))
+            / (1.0 + (hz / felt_hz) ** 2) ** felt_slope(velocity) * body_gain(hz) ** (2.0 * body))
     amps = amps / (1.0 + (hz / float(np.interp(note, _ROUND_MIDI, _ROUND_HZ))) ** 2)
     amps = amps * np.exp(0.12 * variation * rng.uniform(-1.0, 1.0, count))
-    # A soft key is not only duller but quieter, about 10 dB under a hard one
-    touch = 0.2 + 0.8 * velocity ** 1.4
+    # A soft key is not only duller but far quieter
+    touch = hammer_gain(velocity, vel_depth)
     amps *= touch * _TARGET_RMS * math.sqrt(2.0) / math.sqrt(float(np.sum(amps ** 2)) + 1e-12)
     keep = amps >= 0.01 * amps.max()
     last = int(np.nonzero(keep)[0][-1]) + 1
@@ -188,14 +191,14 @@ def strike_model(note: int, velocity: float, frequency: float, partial_decay: fl
     start = -0.5 * math.pi + 1.0 * variation * rng.uniform(-1.0, 1.0, last)
     rise = float(np.interp(note, _RISE_MIDI, _RISE_SECONDS)) * (1.3 - 0.8 * velocity)
     rise_tau = rise / n ** 0.7
-    glide = _GLIDE_MAX * float(np.interp(note, _GLIDE_MIDI, _GLIDE_SCALE)) * velocity ** 2
+    glide = _GLIDE_MAX * float(np.interp(note, _GLIDE_MIDI, _GLIDE_SCALE)) * hammer_strength(velocity) ** 1.5
     # The bridge pulls the unison strings' higher partials towards each other, so they beat
     # more slowly than the strings' small mistuning alone would make them
     beat_scale = 1.0 / np.sqrt(n)
 
     # The longitudinal series of a thick string struck hard: it swings with the square of the blow
     long_count = 0
-    long_level = _LONG_LEVEL * thick * velocity ** 2
+    long_level = _LONG_LEVEL * thick * hammer_strength(velocity) ** 1.5
     if long_level > 0.02:
         ratio = float(np.interp(note, _LONG_MIDI, _LONG_RATIO))
         series = ratio * np.arange(1, _LONG_MOST + 1)
@@ -219,7 +222,7 @@ def strike_model(note: int, velocity: float, frequency: float, partial_decay: fl
 
     # Phantom partials of a thick string struck hard, at sums of pairs of its sideways partials
     found = []
-    level = _PHANTOM_LEVEL * thick * velocity ** 2
+    level = _PHANTOM_LEVEL * thick * hammer_strength(velocity) ** 1.5
     if level > 0.02:
         top = min(_PHANTOM_FROM, last)
         for i in range(top):
@@ -252,7 +255,7 @@ def strike_model(note: int, velocity: float, frequency: float, partial_decay: fl
 
 
 def hammer_knock(note: int, velocity: float, sample_rate: int, rng: np.random.Generator,
-                 variation: float = 1.0, body: float = 0.5) -> np.ndarray:
+                 variation: float = 1.0, body: float = 0.5, vel_depth: float = 1.0) -> np.ndarray:
     """The felt landing on the strings and the key reaching its bed: a low thump and a dull burst."""
     velocity = float(np.clip(velocity, 0.0, 1.0))
     t = np.arange(int(_KNOCK_SECONDS * sample_rate)) / sample_rate
@@ -269,7 +272,8 @@ def hammer_knock(note: int, velocity: float, sample_rate: int, rng: np.random.Ge
     sound = thump + 0.8 * noise + 3.0 * wood
     sound *= 1.0 - np.exp(-t / 0.0015)                          # starts from silence
     sound *= np.linspace(1.0, 0.0, len(t)) ** 0.25              # and ends there
-    loudest = ((0.02 + 0.30 * velocity ** 2.2) * float(np.interp(note, _KNOCK_MIDI, _KNOCK_SCALE))
+    # The thud follows the blow, and falls away a little faster than the strings do
+    loudest = (0.32 * hammer_gain(velocity, vel_depth) * hammer_strength(velocity) ** 0.6 * float(np.interp(note, _KNOCK_MIDI, _KNOCK_SCALE))
                * (1.0 + 0.15 * variation * rng.uniform(-1, 1)) * (0.2 + 1.6 * body))
     return (sound * loudest / (np.abs(sound).max() + 1e-9)).astype(np.float32)
 

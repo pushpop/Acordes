@@ -1,10 +1,15 @@
 """Real-time MIDI input processing."""
 # ABOUTME: Handles MIDI input reading, note tracking, and velocity curve remapping.
-# ABOUTME: Velocity is remapped through the user-selected curve before callbacks fire.
+# ABOUTME: Velocity is remapped through the user-selected curve (and humanized) before callbacks fire.
+import platform
+
 import mido
 from typing import Set, Optional, Callable
 from threading import Lock
 from music.velocity_curves import apply_curve
+from music.humanize import VelocityHumanizer
+
+IS_ARM = platform.machine() in ("armv7l", "aarch64")
 
 
 class MIDIInputHandler:
@@ -22,6 +27,7 @@ class MIDIInputHandler:
         self._disconnect_callback: Optional[Callable] = None
         # Optional config_manager reference for velocity curve lookup
         self._config_manager = config_manager
+        self._humanizer = VelocityHumanizer()
         # Called on any NOTE_ON to signal user activity (idle detection hook).
         self._activity_callback: Optional[Callable] = None
 
@@ -126,6 +132,9 @@ class MIDIInputHandler:
             if self._config_manager is not None and velocity > 0:
                 curve_name = self._config_manager.get_velocity_curve()
                 mapped_velocity = apply_curve(velocity, curve_name)
+                if not IS_ARM:
+                    mapped_velocity = self._humanizer.apply(
+                        mapped_velocity, self._config_manager.get_velocity_humanize())
             self._note_on_callback(note, mapped_velocity)
 
     def _handle_note_off(self, note: int, velocity: int = 0):

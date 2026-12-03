@@ -2201,13 +2201,23 @@ class SynthEngine:
 
         return samples
 
+    def _velocity_level(self, velocity: float, depth: float) -> float:
+        """How high a note's amp envelope reaches for its key velocity.
+
+        The desktop piano's loudness is set once, by its hammer (see piano_hammer), so its
+        envelope is the same for every key.
+        """
+        if self.waveform == "piano_string" and not self._IS_ARM:
+            return 1.0
+        VEL_C, VEL_F = 1.3, 0.15
+        v_scaled = VEL_F + (1.0 - VEL_F) * (velocity ** VEL_C)
+        return 1.0 - depth * (1.0 - v_scaled)
+
     def _apply_envelope(self, voice: Voice, samples: np.ndarray, num_samples: int,
                         _env_buf: Optional[np.ndarray] = None,
                         _times_buf: Optional[np.ndarray] = None) -> np.ndarray:
         dt = np.float32(1.0 / self.sample_rate)
-        VEL_C, VEL_F = 1.3, 0.15
-        v_scaled = VEL_F + (1.0 - VEL_F) * (voice.velocity ** VEL_C)
-        v_int = 1.0 - self.vel_depth_current * (1.0 - v_scaled)
+        v_int = self._velocity_level(voice.velocity, self.vel_depth_current)
 
         # Time array: voice.envelope_time + [0, dt, 2dt, …, (n-1)*dt].
         # Use pre-allocated buffer when supplied; otherwise allocate (fallback).
@@ -2487,15 +2497,16 @@ class SynthEngine:
                                  self.piano_hardness, self.piano_detune, self.piano_body,
                                  self.piano_stiffness,
                                  float(tuning_table(self.piano_tuning, self.piano_temperament, self.piano_key,
-                                                    self.piano_stiffness)[int(np.clip(note, 0, 127))]))
+                                                    self.piano_stiffness)[int(np.clip(note, 0, 127))]),
+                                 self.vel_depth_current)
             voice.tine_shape = model
             voice.string_phases[:] = 0.0
             voice.string_phases[:len(model.start_phase)] = model.start_phase
             knock = hammer_knock(int(note), velocity, self.sample_rate, self._tine_rng, self._tine_variation,
-                                 self.piano_body)
+                                 self.piano_body, self.vel_depth_current)
             if self._piano_seat is not None and self._piano_seat.thump > 0.0:
                 knock = knock.copy()
-                thump = self._piano_seat.thump * keybed_thump(velocity, self.sample_rate)
+                thump = self._piano_seat.thump * keybed_thump(velocity, self.sample_rate, self.vel_depth_current)
                 knock[:len(thump)] += thump[:len(knock)]
             if voice.tine_knock is not None:
                 rest = voice.tine_knock[voice.tine_knock_pos:]
@@ -2505,7 +2516,8 @@ class SynthEngine:
             voice.damper_level = 0.0
             if self._soundboard is not None:
                 # A blow on a string still ringing the board adds to what is there
-                voice.board_rings.append([self._soundboard.strike(int(note), velocity, self.piano_body), 0])
+                ringing = self._soundboard.strike(int(note), velocity, self.piano_body, self.vel_depth_current)
+                voice.board_rings.append([ringing, 0])
         model = voice.tine_shape
         since = voice.envelope_time if voice.is_releasing else None
         signal, voice.string_phases = render_strings(
@@ -4016,9 +4028,7 @@ class SynthEngine:
                     # Compute v_int using the EXACT same formula as _apply_envelope so
                     # the back-calculated envelope_time produces precisely last_envelope_level
                     # on the first sample of the new attack (no amplitude step).
-                    _VEL_C, _VEL_F = 1.3, 0.15
-                    _v_scaled = _VEL_F + (1.0 - _VEL_F) * (old_v.velocity ** _VEL_C)
-                    _v_int = max(0.001, 1.0 - self.vel_depth_current * (1.0 - _v_scaled))
+                    _v_int = max(0.001, self._velocity_level(old_v.velocity, self.vel_depth_current))
                     _atk   = max(0.001, self.attack_current)
                     _lvl   = old_v.last_envelope_level
                     _t_eq  = _atk * _lvl / _v_int
@@ -4165,9 +4175,7 @@ class SynthEngine:
                     # from exactly that level with no jump.
                     # Case B — voice is active: envelope_time continues unchanged.
                     if v.is_releasing:
-                        _VEL_C, _VEL_F = 1.3, 0.15
-                        _v_scaled = _VEL_F + (1.0 - _VEL_F) * (v.velocity ** _VEL_C)
-                        _v_int = max(0.001, 1.0 - self.vel_depth_current * (1.0 - _v_scaled))
+                        _v_int = max(0.001, self._velocity_level(v.velocity, self.vel_depth_current))
                         _atk   = max(0.001, self.attack_current)
                         _lvl   = v.last_envelope_level
                         _t_eq  = _atk * _lvl / _v_int
@@ -4440,9 +4448,7 @@ class SynthEngine:
             # attack phase point that produces steal_start_level amplitude, the transition
             # is a continuous slope with no step.  Same technique as MONO/UNISON Case A.
             if best_v.steal_start_level > 0.001:
-                _VEL_C, _VEL_F = 1.3, 0.15
-                _v_scaled = _VEL_F + (1.0 - _VEL_F) * (best_v.velocity ** _VEL_C)
-                _v_int = max(0.001, 1.0 - self.vel_depth_current * (1.0 - _v_scaled))
+                _v_int = max(0.001, self._velocity_level(best_v.velocity, self.vel_depth_current))
                 _atk = max(0.001, self.attack_current)
                 _lvl = best_v.steal_start_level
                 _t_eq = _atk * _lvl / _v_int
@@ -4534,9 +4540,7 @@ class SynthEngine:
         v.trigger(note, freq, vel)
         for name, value in kept.items():
             setattr(v, name, value)
-        _VEL_C, _VEL_F = 1.3, 0.15
-        _v_scaled = _VEL_F + (1.0 - _VEL_F) * (v.velocity ** _VEL_C)
-        _v_int = max(0.001, 1.0 - self.vel_depth_current * (1.0 - _v_scaled))
+        _v_int = max(0.001, self._velocity_level(v.velocity, self.vel_depth_current))
         _atk = max(0.001, self.attack_current)
         v.envelope_time = min(float(_atk * level / _v_int), _atk * 0.9999)
         v.steal_start_level = 0.0

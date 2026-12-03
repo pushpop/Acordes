@@ -76,6 +76,7 @@ visualizer/window_position.json
 battery-report.html
 docs/*.pdf
 tools/*.wav
+tools/velocity_log.json
 tools/artifact_analysis/
 tools/diagnose_dip.py
 tools/simulate_strum.py

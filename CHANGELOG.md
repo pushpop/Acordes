@@ -41,6 +41,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 **PSTR Listen row** (desktop only) - a fourth row in the TUNING panel chooses where the piano is heard from: Close (the instrument alone, no air or room and no keybed thump), Player (default) or Room (further off: less direct sound, more reflections, a longer room). Moving while notes sound does not click. AP Grand Studio is heard Close, Cinema and Baroque from the Room.
 
+**PSTR hammer follows the key** (desktop only) - key velocity is turned into hammer speed once, and loudness, tone, attack and thud all follow from it: about 40 dB from the softest key to the hardest at full Vel depth, in even steps (it was about 22 dB with a nearly flat soft half). Faster felt is harder, so soft notes are round and dark and hard ones open up, more so in the treble. The amp envelope no longer applies a second velocity curve to PSTR. Medium playing is quieter than before; the hardest blow is as loud as it was.
+
+**Humanize velocity** (desktop only) - a new list under Velocity Curve in Config: Off (default), Subtle, Natural or Expressive (up to 3, 6 or 10 MIDI steps). A slow drift carries through a phrase, each note differs a little from the next and chord notes are not all alike; soft playing stays soft. It applies to keyboard input in every mode.
+
+**Velocity recording script** - `uv run python tools/velocity_log.py` records the raw velocities your keyboard sends from very soft to very hard.
+
 ### Fixed
 
 **Tambor per-pattern settings and drum editor** (desktop only) - ARM keeps the previous behaviour:

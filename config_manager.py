@@ -42,6 +42,7 @@ class ConfigManager:
             "selected_midi_device": None,
             "midi_device_configured": False,  # True after user makes first choice
             "velocity_curve": "Linear",  # Default velocity curve type
+            "velocity_humanize": "Off",  # Human unevenness added to keyboard velocity (desktop only)
             "last_synth_preset": None,
             "synth_state": None,
             "metronome_bpm": 120,
@@ -113,6 +114,15 @@ class ConfigManager:
     def set_velocity_curve(self, curve_name: str):
         """Save the selected velocity curve type."""
         self.config["velocity_curve"] = curve_name
+        self.save_config()
+
+    def get_velocity_humanize(self) -> str:
+        """Get how much keyboard velocity is humanized (default: 'Off')."""
+        return self.config.get("velocity_humanize", "Off")
+
+    def set_velocity_humanize(self, level: str):
+        """Save how much keyboard velocity is humanized."""
+        self.config["velocity_humanize"] = level
         self.save_config()
 
     # ── Synth preset persistence ─────────────────────────────────
