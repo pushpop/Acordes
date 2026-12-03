@@ -35,6 +35,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 **PSTR felt damper and body bloom** (desktop only) - letting a key go no longer stops the whole instrument at once. The felt lands softly, takes longer on the bass strings than the treble (the Damper setting still scales it) and brushes the string faintly, while a shared body resonance in the low and middle range keeps ringing for about a second. The Body knob sets how much of it there is.
 
+**PSTR from the player's seat** (desktop only) - the whole piano is now heard from where the player sits: a blow arrives spread over a few milliseconds as from a large board, the far end loses a little of its top, each ear gets its own early reflections, a small room rings for about half a second and the keys thump softly on their bed. What rings on in the body and room stays on the side the note was struck.
+
+**More AP Grand presets** (desktop only) - Player, Staccato, Intimate, Deep, Studio (Railsback tuning, little body), Cinema (long ring and echo), Baroque (Werckmeister III) and Classic (Vallotti).
+
 ### Fixed
 
 **Tambor per-pattern settings and drum editor** (desktop only) - ARM keeps the previous behaviour:

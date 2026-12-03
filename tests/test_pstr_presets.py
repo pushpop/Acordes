@@ -17,6 +17,14 @@ PIANO_PRESETS = {
     "ap_grand_upright.json": "AP Grand Upright",
     "ap_grand_hall.json": "AP Grand Hall",
     "ap_grand_lofi.json": "AP Grand Lo-Fi",
+    "ap_grand_player.json": "AP Grand Player",
+    "ap_grand_staccato.json": "AP Grand Staccato",
+    "ap_grand_intimate.json": "AP Grand Intimate",
+    "ap_grand_deep.json": "AP Grand Deep",
+    "ap_grand_studio.json": "AP Grand Studio",
+    "ap_grand_cinema.json": "AP Grand Cinema",
+    "ap_grand_baroque.json": "AP Grand Baroque",
+    "ap_grand_classic.json": "AP Grand Classic",
 }
 KNOBS = ("piano_hardness", "piano_detune", "piano_body", "piano_stiffness")
 
@@ -71,6 +79,28 @@ def played(filename, note=60, velocity=100):
     engine._tine_variation = 0.0
     engine.note_on(note, velocity)
     return render(engine, 1.0)
+
+
+@pytest.mark.parametrize("filename, tuning, temperament", [
+    ("ap_grand_studio.json", "railsback", "equal"),
+    ("ap_grand_baroque.json", "tuner", "werckmeister3"),
+    ("ap_grand_classic.json", "tuner", "vallotti"),
+])
+def test_the_presets_named_for_a_tuning_carry_it(filename, tuning, temperament):
+    data = stored(filename)
+    assert (data["piano_tuning"], data["piano_temperament"]) == (tuning, temperament)
+
+
+def test_the_deep_rings_on_longer_after_a_tap_than_the_studio():
+    def left_over(filename):
+        engine = engine_for(filename)
+        engine._tine_variation = 0.0
+        engine.note_on(48, 100)
+        tap = render(engine, 0.1)
+        engine.note_off(48)
+        return loudness(render(engine, 1.0), 0.35, 0.55) / loudness(tap, 0.0, 0.1)
+
+    assert left_over("ap_grand_deep.json") > 2.0 * left_over("ap_grand_studio.json")
 
 
 def test_the_felt_is_darker_than_the_bright():

@@ -46,7 +46,8 @@ def test_every_low_note_is_answered_much_alike():
 
 def test_the_two_sides_are_not_the_same():
     left, right = run(burst(220.0))
-    assert abs(np.corrcoef(left[:RATE], right[:RATE])[0, 1]) < 0.7
+    # Wide enough to have room in it, narrow enough that a note stays where it was struck
+    assert np.corrcoef(left[:RATE], right[:RATE])[0, 1] < 0.95
 
 
 def test_no_body_no_sound():
@@ -69,3 +70,14 @@ def test_the_buffer_size_does_not_change_the_sound():
     a, _ = run(burst(131.0, 0.5), block=256)
     b, _ = run(burst(131.0, 0.5), block=1024)
     assert np.allclose(a[:len(b)], b[:len(a)], atol=1e-6)
+
+
+def test_the_bloom_leans_to_the_side_the_note_is_on():
+    def sides(lean):
+        instrument = PianoBody(RATE)
+        x = burst(131.0, 1.0, 0.5)
+        parts = [instrument.process(x[i:i + 256], 0.5, lean) for i in range(0, len(x), 256)]
+        return [rms(np.concatenate([p[ear] for p in parts]), 0.3, 0.9) for ear in (0, 1)]
+    left, right = sides(0.3)
+    plain_left, plain_right = sides(0.0)
+    assert left / right > 1.5 * plain_left / plain_right

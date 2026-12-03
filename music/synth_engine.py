@@ -12,7 +12,9 @@ from music.sample_player import SamplePlayer, shape_sample
 from music.piano_resonance import SympatheticStrings
 from music.soundboard import Soundboard
 from music.piano_body import PianoBody
+from music.feedback_lines import lean_of
 from music.piano_damper import damper_envelope, damper_touch
+from music.piano_seat import PlayerSeat, keybed_thump
 from music.piano_tuning import TEMPERAMENTS, TUNINGS, tuning_table
 from music.piano_strings import MAX_PARTIALS, StringStrike, hammer_knock, render_strings, strike_model
 from scipy.signal import lfilter
@@ -959,6 +961,8 @@ class SynthEngine:
         self._soundboard = None if self._IS_ARM else Soundboard(self.sample_rate)
         # And the body that rings on in the low and middle range after the dampers (desktop only)
         self._piano_body = None if self._IS_ARM else PianoBody(self.sample_rate)
+        # All of it heard from where the player sits (desktop only)
+        self._piano_seat = None if self._IS_ARM else PlayerSeat(self.sample_rate)
         # How much strikes differ and held notes move: 1.0 normally, 0.0 for none
         self._tine_variation = 1.0
 
@@ -2487,6 +2491,10 @@ class SynthEngine:
             voice.string_phases[:len(model.start_phase)] = model.start_phase
             knock = hammer_knock(int(note), velocity, self.sample_rate, self._tine_rng, self._tine_variation,
                                  self.piano_body)
+            if self._piano_seat is not None:
+                knock = knock.copy()
+                thump = keybed_thump(velocity, self.sample_rate)
+                knock[:len(thump)] += thump[:len(knock)]
             if voice.tine_knock is not None:
                 rest = voice.tine_knock[voice.tine_knock_pos:]
                 knock = knock.copy()
@@ -3550,6 +3558,8 @@ class SynthEngine:
                     self._sympathetic.reset()
                 if self._piano_body is not None:
                     self._piano_body.reset()
+                if self._piano_seat is not None:
+                    self._piano_seat.reset()
                 self._looper_sounding.clear()
                 # A press queued before the silence must not put the pedal back down
                 pending_notes = [p for p in pending_notes if p['type'] != 'sustain_pedal']
@@ -5011,6 +5021,7 @@ class SynthEngine:
                 # the callback returns to silence naturally once the tail expires.
                 if (self._fx_tail_samples <= 0 and self._metro_click_buf is None
                         and not (self._piano_body is not None and self._piano_body.awake)
+                        and not (self._piano_seat is not None and self._piano_seat.awake)
                         and not self._sample_player.active and not self._looper_clicks):
                     if not self._IS_ARM and self._level_shm is not None:
                         # The screen reads the looper from here, so it must not
@@ -5544,9 +5555,19 @@ class SynthEngine:
             if self._piano_body is not None and (self.waveform == "piano_string" or self._piano_body.awake):
                 dry = (0.5 * (mixed_l + mixed_r) if self.waveform == "piano_string"
                        else np.zeros(frame_count, dtype=np.float32))
-                bloom_l, bloom_r = self._piano_body.process(dry, self.piano_body)
+                bloom_l, bloom_r = self._piano_body.process(dry, self.piano_body, lean_of(mixed_l, mixed_r))
                 mixed_l += bloom_l
                 mixed_r += bloom_r
+
+            # From the player's seat; once another wave is chosen only the room's last sound is added
+            if self._piano_seat is not None:
+                if self.waveform == "piano_string":
+                    mixed_l[:], mixed_r[:] = self._piano_seat.process(mixed_l, mixed_r)
+                elif self._piano_seat.awake:
+                    nothing = np.zeros(frame_count, dtype=np.float32)
+                    tail_l, tail_r = self._piano_seat.process(nothing, nothing)
+                    mixed_l += tail_l
+                    mixed_r += tail_r
 
             # ── BBD-style Chorus (bypass when chorus_mix == 0) ───────────────
             # All taps read from the same shared ring buffer. Four LFO phases
