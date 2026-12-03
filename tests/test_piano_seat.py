@@ -1,9 +1,10 @@
 # ABOUTME: Tests the PSTR piano heard from the player's seat (desktop): spread attack, early reflections, a small
 # ABOUTME: room, the keybed thump, and the engine around them. Run: uv run python -m pytest tests/test_piano_seat.py -q
 import numpy as np
+import pytest
 from scipy.signal import butter, lfilter
 
-from music.piano_seat import PlayerSeat, keybed_thump
+from music.piano_seat import LISTENS, PlayerSeat, keybed_thump
 from music.synth_engine import SynthEngine
 from tests.test_piano_string_wave import level, seconds, steady
 
@@ -99,7 +100,75 @@ def test_the_key_lands_on_its_bed_with_a_low_thump_louder_when_struck_harder():
     assert spectrum[f < 300].sum() > 0.85 * spectrum.sum()
 
 
+# ── Where one listens from ───────────────────────────────────────
+
+def placed(position, x):
+    seat = PlayerSeat(RATE)
+    seat.set_position(position)
+    return run(x, seat=seat)
+
+
+def test_there_are_three_places_to_listen_from():
+    assert list(LISTENS) == ["close", "player", "room"]
+    assert PlayerSeat(RATE).position == "player"
+    seat = PlayerSeat(RATE)
+    seat.set_position("nowhere")
+    assert seat.position == "player"
+
+
+def test_close_leaves_the_sound_as_it_comes():
+    x = noise(0.5)
+    left, right = placed("close", x)
+    assert np.array_equal(left, x) and np.array_equal(right, x)
+
+
+def test_the_room_is_further_off_than_the_seat():
+    burst = np.concatenate([noise(0.3), np.zeros(2 * RATE, np.float32)])
+    near, _ = placed("player", burst)
+    far, _ = placed("room", burst)
+    assert rms(far, 0.7, 0.9) > 3.0 * rms(near, 0.7, 0.9)
+    x = lfilter(*butter(2, 2000.0 / (RATE / 2)), noise()).astype(np.float32)
+    assert 0.7 < rms(placed("room", x)[0], 0.5, 2.0) / rms(placed("player", x)[0], 0.5, 2.0) < 1.3
+    click_far, click_near = placed("room", impulse())[0], placed("player", impulse())[0]
+    assert abs(click_far[0]) < abs(click_near[0])
+
+
+@pytest.mark.parametrize("first, then", [("player", "close"), ("close", "player"), ("player", "room")])
+def test_moving_while_a_note_sounds_does_not_click(first, then):
+    t = np.arange(RATE) / RATE
+    x = (0.3 * np.sin(2 * np.pi * 220 * t)).astype(np.float32)
+    seat = PlayerSeat(RATE)
+    seat.set_position(first)
+    a, _ = run(x[:RATE // 2], seat=seat)
+    seat.set_position(then)
+    b, _ = run(x[RATE // 2:], seat=seat)
+    joined = np.concatenate([a, b])
+    assert np.abs(np.diff(joined[RATE // 4:])).max() < 2.0 * np.abs(np.diff(x)).max()
+
+
+def test_moving_close_lets_the_room_die_away():
+    seat = PlayerSeat(RATE)
+    run(noise(0.3), seat=seat)
+    seat.set_position("close")
+    left, _ = run(np.zeros(3 * RATE, np.float32), seat=seat)
+    assert rms(left, 0.05, 0.1) > 0.0
+    assert not left[-RATE // 4:].any() and not seat.awake
+
+
 # ── In the engine ────────────────────────────────────────────────
+
+def test_the_engine_moves_the_listener():
+    def heard(**settings):
+        engine = steady(**settings)
+        engine.note_on(60, 100)
+        return seconds(engine, 0.5)
+
+    bare = steady()
+    bare._piano_seat = None
+    bare.note_on(60, 100)
+    assert np.array_equal(heard(piano_listen="close"), seconds(bare, 0.5))
+    assert not np.array_equal(heard(piano_listen="room"), heard(piano_listen="player"))
+    assert steady(piano_listen="nowhere").piano_listen == "player"
 
 def played(waveform="piano_string", seated=True):
     engine = steady(waveform=waveform)

@@ -15,6 +15,7 @@
   "piano_tuning": "tuner",
   "piano_temperament": "equal",
   "piano_key": 0,
+  "piano_listen": "player",
   "amp_level": 0.905,
   "cutoff": 9623.1,
   "hpf_cutoff": 200.0,

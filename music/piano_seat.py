@@ -1,5 +1,7 @@
-# ABOUTME: The PSTR piano as the player hears it: the sound of a large board arriving spread out, softened at the
-# ABOUTME: top, with early reflections for each ear, a small room, and the thump of the keys on their bed.
+# ABOUTME: Where the PSTR piano is heard from: close to the strings, at the player's seat (a spread blow, early
+# ABOUTME: reflections for each ear, a small room, the thump of the keys on their bed) or further off in the room.
+from typing import NamedTuple
+
 import numpy as np
 from scipy.signal import butter, lfilter
 
@@ -18,12 +20,28 @@ _REFLECTION_HZ = 4500.0              # what bounces back is duller than what com
 _AIR_HZ = 6000.0                     # above this the player, off the strings' axis, hears a little less
 _AIR_SHARE = 0.32                    # how much of that top is lost
 _ROOM_DELAYS = (1423, 1759, 2081, 2467, 2819, 3217, 3623, 4051)
-_ROOM_SECONDS = 0.55                 # time for the room to fall 60 dB
 _ROOM_LOSS = 0.5
 _ROOM_LOW_HZ, _ROOM_HIGH_HZ = 120.0, 5000.0
-_ROOM_LEVEL = 0.035
 _ROOM_WIDTH = 0.7
-_DRY = 0.93                          # keeps the whole about as loud as the bare piano
+
+
+class _Place(NamedTuple):
+    seated: float         # 0 the bare piano, 1 what arrives through the air
+    direct: float         # strength of the sound that comes straight
+    reflections: float    # the early reflections, against those at the seat
+    room: float           # how much goes into the room
+    air: float            # share of the far top that is lost
+    ring: float           # seconds the room takes to fall 60 dB
+    thump: float          # the keybed, against how the player hears it
+
+
+_PLACES = {
+    "close": _Place(0.0, 0.93, 1.0, 0.0, 0.32, 0.55, 0.0),
+    "player": _Place(1.0, 0.93, 1.0, 0.035, 0.32, 0.55, 1.0),    # direct: about as loud as the bare piano
+    "room": _Place(1.0, 0.66, 1.4, 0.06, 0.5, 1.2, 0.35),
+}
+# Names shown on the Synth screen
+LISTENS = {"close": "Close", "player": "Player", "room": "Room"}
 
 _THUMP_SECONDS = 0.08
 _THUMP_HZ = 105.0
@@ -48,8 +66,23 @@ class PlayerSeat:
         self._dull = butter(1, _REFLECTION_HZ / nyquist)
         self._air = butter(1, _AIR_HZ / nyquist, "highpass")
         self._room_band = butter(1, [_ROOM_LOW_HZ / nyquist, _ROOM_HIGH_HZ / nyquist], "bandpass")
-        self._room = FeedbackLines(sample_rate, _ROOM_DELAYS, _ROOM_SECONDS, _ROOM_LOSS, _ROOM_WIDTH)
+        self.position = "player"
+        self._room = FeedbackLines(sample_rate, _ROOM_DELAYS, _PLACES[self.position].ring, _ROOM_LOSS,
+                                   _ROOM_WIDTH)
+        self._now = _PLACES[self.position]         # moves to the chosen place over one buffer
+        self.awake = False
         self.reset()
+
+    @property
+    def thump(self) -> float:
+        """How strongly the keybed is heard from the chosen place."""
+        return _PLACES[self.position].thump
+
+    def set_position(self, position: str) -> None:
+        self.position = position if position in _PLACES else "player"
+        self._room.set_ring(_PLACES[self.position].ring)
+        if not self.awake:
+            self._now = _PLACES[self.position]
 
     def reset(self) -> None:
         self._spread_state = [[np.zeros(len(a) - 1) for _, a in self._spread] for _ in range(2)]
@@ -59,38 +92,62 @@ class PlayerSeat:
         self._room_state = np.zeros(len(self._room_band[0]) - 1)
         self._room.reset()
         self._quiet_for = 0
+        self._now = _PLACES[self.position]
         self.awake = False
 
     def process(self, left: np.ndarray, right: np.ndarray):
-        """One buffer of the piano's two sides as they reach the player's two ears."""
+        """One buffer of the piano's two sides as they reach the two ears from the chosen place."""
         frames = len(left)
+        aim = _PLACES[self.position]
         fed = bool(max(np.abs(left).max(), np.abs(right).max()) > QUIET)
-        if not fed and not self.awake:
+        close = aim.seated == 0.0 and self._now.seated == 0.0
+        if not self.awake and (close or not fed):
+            self._now = aim
+            if close:
+                return left.copy(), right.copy()
             silence = np.zeros(frames, dtype=np.float32)
             return silence, silence.copy()
+        # Every strength glides from where it was to where it is wanted: moving never clicks
+        glide = {name: np.linspace(was, will, frames + 1)[1:]
+                 for name, was, will in zip(_Place._fields, self._now, aim)}
+        self._now = aim
         ears = []
         for ear, sound in enumerate((left, right)):
-            direct = sound.astype(np.float64)
+            bare = sound.astype(np.float64)
+            if close:
+                ears.append(bare)
+                continue
+            direct = bare
             for stage, (b, a) in enumerate(self._spread):
                 direct, self._spread_state[ear][stage] = lfilter(b, a, direct, zi=self._spread_state[ear][stage])
             top, self._air_state[ear] = lfilter(*self._air, direct, zi=self._air_state[ear])
-            direct = direct - _AIR_SHARE * top
-            dull, self._dull_state[ear] = lfilter(*self._dull, sound.astype(np.float64), zi=self._dull_state[ear])
+            direct = direct - glide["air"] * top
+            dull, self._dull_state[ear] = lfilter(*self._dull, bare, zi=self._dull_state[ear])
             line = np.concatenate([self._past[ear], dull])
+            bounced = np.zeros(frames)
             for delay, gain in self._taps[ear]:
-                direct += gain * line[self._longest - delay:self._longest - delay + frames]
+                bounced += gain * line[self._longest - delay:self._longest - delay + frames]
             self._past[ear] = line[-self._longest:]
-            ears.append(_DRY * direct)
+            seated = glide["direct"] * (direct + glide["reflections"] * bounced)
+            ears.append(bare + glide["seated"] * (seated - bare))
         into, self._room_state = lfilter(*self._room_band, 0.5 * (left + right).astype(np.float64),
                                          zi=self._room_state)
-        room_left, room_right = self._room.process(into * _ROOM_LEVEL, fed, lean_of(left, right))
+        entering = bool(fed and not close and aim.room > 0.0)
+        room_left, room_right = self._room.process(into * glide["room"], entering, lean_of(left, right))
         out_left, out_right = ears[0] + room_left, ears[1] + room_right
-        loudest = max(np.abs(out_left).max(), np.abs(out_right).max())
-        self._quiet_for = 0 if (fed or loudest > QUIET) else self._quiet_for + frames
-        if self._quiet_for > self._longest and not self._room.awake:
-            self.reset()
+        if close:
+            # Only the room's last sound is left; once it has gone the piano passes untouched
+            if not self._room.awake:
+                self.reset()
+            else:
+                self.awake = True
         else:
-            self.awake = True
+            loudest = max(np.abs(out_left).max(), np.abs(out_right).max())
+            self._quiet_for = 0 if (fed or loudest > QUIET) else self._quiet_for + frames
+            if self._quiet_for > self._longest and not self._room.awake:
+                self.reset()
+            else:
+                self.awake = True
         return out_left.astype(np.float32), out_right.astype(np.float32)
 
 

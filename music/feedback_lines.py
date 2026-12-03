@@ -24,7 +24,8 @@ class FeedbackLines:
         for the lows to fall 60 dB and `loss` the share of the highs each pass takes. `width` is
         how different the two ears are: 0 the same, 1 as different as the lines make them."""
         self._delays = np.array([int(round(d * sample_rate / 48000.0)) for d in delays])
-        self._gain = 10.0 ** (-3.0 * self._delays / (sample_rate * ring_seconds))
+        self._sample_rate = sample_rate
+        self.set_ring(ring_seconds)
         # A Hadamard mix: every line passes an equal share to every other and no energy is made
         self._mix = hadamard(len(delays)) / math.sqrt(len(delays))
         self._loss = loss
@@ -34,6 +35,10 @@ class FeedbackLines:
         self._left = np.tile([1.0, -1.0], len(delays) // 2)
         self._right = np.tile([1.0, 1.0, -1.0, -1.0], len(delays) // 4)
         self.reset()
+
+    def set_ring(self, ring_seconds: float) -> None:
+        """Change how long the lows take to fall 60 dB; what is ringing carries on from where it is."""
+        self._gain = 10.0 ** (-3.0 * self._delays / (self._sample_rate * ring_seconds))
 
     def reset(self) -> None:
         self._lines = np.zeros((len(self._delays), self._size))

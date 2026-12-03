@@ -91,6 +91,14 @@ def test_the_presets_named_for_a_tuning_carry_it(filename, tuning, temperament):
     assert (data["piano_tuning"], data["piano_temperament"]) == (tuning, temperament)
 
 
+@pytest.mark.parametrize("filename, place", [
+    ("ap_grand_studio.json", "close"), ("ap_grand_intimate.json", "player"),
+    ("ap_grand_player.json", "player"), ("ap_grand_cinema.json", "room"), ("ap_grand_baroque.json", "room"),
+])
+def test_the_presets_are_heard_from_the_place_that_suits_them(filename, place):
+    assert stored(filename)["piano_listen"] == place
+
+
 def test_the_deep_rings_on_longer_after_a_tap_than_the_studio():
     def left_over(filename):
         engine = engine_for(filename)

@@ -115,7 +115,7 @@ def test_the_arm_build_keeps_its_free_rows(monkeypatch):
 
 # ── Tuning panel, where the Filter EG sits on other waves ────────
 
-TUNING_ROWS = ["Tuning", "Temper", "Key"]
+TUNING_ROWS = ["Tuning", "Temper", "Key", "Listen"]
 TUNING_IDS = [f"#{kind}-piano-{name.lower()}" for name in TUNING_ROWS for kind in ("lbl", "value")]
 FEG_IDS = ["#lbl-filter-eg-0", "#feg-attack-display", "#lbl-filter-eg-4", "#feg-amount-display"]
 
@@ -172,6 +172,28 @@ def test_the_tuning_rows_step_through_their_choices_and_reach_the_engine():
         mode._adjust_focused_param("down")
         assert mode.piano_key == 11 and sent(engine, "piano_key")[-1] == 11
         assert " B " in text(mode, "#value-piano-key")
+
+    on_screen(check, preset="default.json")
+
+
+def test_the_listen_row_moves_the_listener_and_is_kept_with_the_patch():
+    async def check(mode, pilot, engine):
+        to_piano(mode)
+        await pilot.pause()
+        assert DEFAULT_PARAMS["piano_listen"] == "player"
+        assert "Player" in text(mode, "#value-piano-listen")
+        mode._set_focus("filter_eg", 3)
+        mode._adjust_focused_param("up")
+        assert mode.piano_listen == "room" and sent(engine, "piano_listen")[-1] == "room"
+        assert "Room" in text(mode, "#value-piano-listen")
+        assert mode._current_params()["piano_listen"] == "room"
+        mode.action_randomize()
+        assert mode.piano_listen == "room"
+        mode._set_focus("filter_eg", 3)
+        mode.action_reset_focused_param()
+        assert mode.piano_listen == "player"
+        mode._apply_params({"piano_listen": "close"})
+        assert mode.piano_listen == "close"
 
     on_screen(check, preset="default.json")
 

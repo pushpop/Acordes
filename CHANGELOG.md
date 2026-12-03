@@ -39,6 +39,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 **More AP Grand presets** (desktop only) - Player, Staccato, Intimate, Deep, Studio (Railsback tuning, little body), Cinema (long ring and echo), Baroque (Werckmeister III) and Classic (Vallotti).
 
+**PSTR Listen row** (desktop only) - a fourth row in the TUNING panel chooses where the piano is heard from: Close (the instrument alone, no air or room and no keybed thump), Player (default) or Room (further off: less direct sound, more reflections, a longer room). Moving while notes sound does not click. AP Grand Studio is heard Close, Cinema and Baroque from the Room.
+
 ### Fixed
 
 **Tambor per-pattern settings and drum editor** (desktop only) - ARM keeps the previous behaviour:

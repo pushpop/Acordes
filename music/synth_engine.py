@@ -14,7 +14,7 @@ from music.soundboard import Soundboard
 from music.piano_body import PianoBody
 from music.feedback_lines import lean_of
 from music.piano_damper import damper_envelope, damper_touch
-from music.piano_seat import PlayerSeat, keybed_thump
+from music.piano_seat import LISTENS, PlayerSeat, keybed_thump
 from music.piano_tuning import TEMPERAMENTS, TUNINGS, tuning_table
 from music.piano_strings import MAX_PARTIALS, StringStrike, hammer_knock, render_strings, strike_model
 from scipy.signal import lfilter
@@ -954,6 +954,8 @@ class SynthEngine:
         self.piano_tuning = "tuner"
         self.piano_temperament = "equal"
         self.piano_key = 0
+        # Where it is heard from: close to the strings, at the player's seat or out in the room
+        self.piano_listen = "player"
         self._tine_rng = np.random.default_rng()   # every knock is a little different
         # The piano's undamped strings, ringing in answer while the pedal is down (desktop only)
         self._sympathetic = None if self._IS_ARM else SympatheticStrings(self.sample_rate)
@@ -2491,9 +2493,9 @@ class SynthEngine:
             voice.string_phases[:len(model.start_phase)] = model.start_phase
             knock = hammer_knock(int(note), velocity, self.sample_rate, self._tine_rng, self._tine_variation,
                                  self.piano_body)
-            if self._piano_seat is not None:
+            if self._piano_seat is not None and self._piano_seat.thump > 0.0:
                 knock = knock.copy()
-                thump = keybed_thump(velocity, self.sample_rate)
+                thump = self._piano_seat.thump * keybed_thump(velocity, self.sample_rate)
                 knock[:len(thump)] += thump[:len(knock)]
             if voice.tine_knock is not None:
                 rest = voice.tine_knock[voice.tine_knock_pos:]
@@ -3505,6 +3507,10 @@ class SynthEngine:
                             self.piano_temperament = v if v in TEMPERAMENTS else "equal"
                         elif k == 'piano_key':
                             self.piano_key = int(v) % 12
+                        elif k == 'piano_listen':
+                            self.piano_listen = v if v in LISTENS else "player"
+                            if self._piano_seat is not None:
+                                self._piano_seat.set_position(self.piano_listen)
                         elif k == 'filter_drive':
                             self.filter_drive        = float(v)
                             self.filter_drive_target = float(v)
@@ -6138,6 +6144,7 @@ class SynthEngine:
             "piano_tuning":    self.piano_tuning,
             "piano_temperament": self.piano_temperament,
             "piano_key":       self.piano_key,
+            "piano_listen":    self.piano_listen,
             "attack":         self.attack,
             "decay":          self.decay,
             "sustain":        self.sustain,
