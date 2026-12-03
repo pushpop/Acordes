@@ -2,7 +2,7 @@
 # ABOUTME: the spectrum from touch, partials that decay on their own clocks, a damper and a soundboard.
 import math
 from dataclasses import dataclass
-from typing import Dict, Optional, Tuple
+from typing import Optional, Tuple
 
 import numpy as np
 
@@ -73,8 +73,10 @@ _LONG_TAU = 0.12
 _LONG_HIGHEST_HZ = 6000.0
 _PHANTOM_MOST = 6
 _PHANTOM_LEVEL = 0.35
+_GLIDE_SETTLED = 1e-5              # radians a buffer: below this the pitch has settled
 
-_weights: Dict[Tuple[int, int], np.ndarray] = {}
+_STEPS = np.arange(_CONTROL_STEP)
+_ALONG = (_STEPS / _CONTROL_STEP).astype(np.float32)     # how far into a stretch each sample is
 
 
 @dataclass(frozen=True)
@@ -278,19 +280,68 @@ def hammer_knock(note: int, velocity: float, sample_rate: int, rng: np.random.Ge
     return (sound * loudest / (np.abs(sound).max() + 1e-9)).astype(np.float32)
 
 
-def _interpolation(frame_count: int) -> np.ndarray:
-    """Weights that spread values worked out every few samples over the whole buffer."""
-    nodes = -(-frame_count // _CONTROL_STEP) + 1
-    key = (frame_count, nodes)
-    if key not in _weights:
-        position = np.arange(frame_count) / _CONTROL_STEP
-        low = np.floor(position).astype(int)
-        fraction = position - low
-        table = np.zeros((frame_count, nodes))
-        table[np.arange(frame_count), low] = 1.0 - fraction
-        table[np.arange(frame_count), np.minimum(low + 1, nodes - 1)] += fraction
-        _weights[key] = table
-    return _weights[key]
+def _sum_partials(gain: np.ndarray, phases: np.ndarray, tables: "_Motion", gliding: Optional[np.ndarray],
+                  frame_count: int) -> np.ndarray:
+    """All partials added together, each turning at its own rate while its gain moves from point to point.
+
+    Sample j of a stretch is where a partial stood at the start of the stretch, turned j samples
+    further. So only those two small sets of turns are needed, and adding the partials up is two
+    matrix products instead of an oscillator per partial and sample. What the pitch glide adds is
+    known at every control point (`gliding`) and drawn straight in between, like the gain.
+    """
+    standing = tables.stretches * np.exp(1j * phases)[:, None]
+    if gliding is None or np.abs(gliding[:, -1]).max() < _GLIDE_SETTLED:
+        first, last = gain[:, :-1] * standing, gain[:, 1:] * standing
+    else:
+        carried = np.exp(1j * gliding)
+        first, last = gain[:, :-1] * standing * carried[:, :-1], gain[:, 1:] * standing * carried[:, 1:]
+    level = first.astype(np.complex64)
+    slope = (last - first).astype(np.complex64)
+    out = (level.T @ tables.within).real + (slope.T @ tables.within).real * _ALONG
+    return out.reshape(-1)[:frame_count]
+
+
+class _Motion:
+    """What stays the same from one buffer of a note to the next, worked out once.
+
+    Every decay and every beat is an exponential of the age, so its course across a buffer is one
+    table made here, turned or scaled by a single value per partial wherever the buffer starts.
+    """
+
+    def __init__(self, model: StringStrike, frequency: float, frame_count: int, sample_rate: int):
+        count = len(model.amps)
+        self.key = (frequency, frame_count, sample_rate)
+        self.nodes = -(-frame_count // _CONTROL_STEP) + 1
+        self.local = np.arange(self.nodes) * _CONTROL_STEP / sample_rate
+        self.samples = np.append(np.arange(self.nodes) * _CONTROL_STEP, frame_count) / sample_rate
+        self.hz = frequency * model.freq_scale
+        apart = self.hz[None, :] * (2.0 ** (model.string_cents / 1200.0) - 1.0)[:, None]     # (strings, partials)
+        if model.beat_scale is not None:
+            apart = apart * model.beat_scale[None, :]
+        self.apart = 2.0 * math.pi * apart
+        self.strings = model.string_weights[:, None, None] * np.exp(
+            1j * (self.apart[:, :, None] * self.local[None, None, :] + model.string_phase[:, :, None]))
+        self.other = 2.0 * math.pi * self.hz * (2.0 ** (_POLARISATION_CENTS / 1200.0) - 1.0)
+        course = lambda tau: np.exp(-self.local[None, :] / tau[:, None])
+        amps = model.amps[:, None]
+        self.prompt = model.fast_share[:, None] * amps * course(model.fast_tau)
+        self.slow = (1.0 - model.fast_share - model.pol_share)[:, None] * amps * course(model.slow_tau)
+        self.polarised = (model.pol_share * amps * course(model.pol_tau)
+                          * np.exp(1j * (self.other[:, None] * self.local[None, :] + model.pol_phase[:, None])))
+        self.rise = course(model.rise_tau)
+        self.damper = np.exp(-self.local[None, :] * np.arange(count)[:, None] / _DAMPER_SECONDS)
+        self.increments = 2.0 * math.pi * self.hz / sample_rate
+        self.stretches = np.exp(1j * self.increments[:, None] * (_CONTROL_STEP * np.arange(self.nodes - 1)))
+        self.within = np.exp(1j * self.increments[:, None] * _STEPS[None, :]).astype(np.complex64)
+
+
+def _motion(model: StringStrike, frequency: float, frame_count: int, sample_rate: int) -> _Motion:
+    """The tables for this note at this pitch and buffer size, kept with the strike; a bent note remakes them."""
+    known = model.__dict__.get("_tables")
+    if known is None or known.key != (frequency, frame_count, sample_rate):
+        known = _Motion(model, frequency, frame_count, sample_rate)
+        object.__setattr__(model, "_tables", known)
+    return known
 
 
 def render_strings(model: StringStrike, frequency: float, age: float, frame_count: int,
@@ -300,42 +351,32 @@ def render_strings(model: StringStrike, frequency: float, age: float, frame_coun
 
     Each partial is one oscillator. How loud it is (its two-stage ring) and how the unison
     strings beat against each other change slowly, so they are worked out every few samples
-    and spread over the buffer. After the key is let go (`since_release` seconds ago) the
+    and drawn straight in between. After the key is let go (`since_release` seconds ago) the
     damper takes the higher partials first.
     """
     count = len(model.amps)
-    nodes = -(-frame_count // _CONTROL_STEP) + 1
-    local = np.arange(nodes) * _CONTROL_STEP / sample_rate
-    t = age + local
-    hz = frequency * model.freq_scale
-    apart = hz[None, :] * (2.0 ** (model.string_cents / 1200.0) - 1.0)[:, None]          # (strings, partials)
-    if model.beat_scale is not None:
-        apart = apart * model.beat_scale[None, :]
-    angle = 2.0 * math.pi * apart[:, :, None] * t[None, None, :] + model.string_phase[:, :, None]
-    beating = (model.string_weights[:, None, None] * np.exp(1j * angle)).sum(axis=0)
+    tables = _motion(model, frequency, frame_count, sample_rate)
+    fallen = lambda tau: np.exp(-age / tau)[:, None]
+    beating = (tables.strings * np.exp(1j * tables.apart * age)[:, :, None]).sum(axis=0)
     # The strings moving together lose their energy to the board fast and do not beat; what is left
     # is the strings pulling against each other, which beat, and the other polarisation, which lasts
-    other = (hz * (2.0 ** (_POLARISATION_CENTS / 1200.0) - 1.0))[:, None]
-    polarised = np.exp(1j * (2.0 * math.pi * other * t[None, :] + model.pol_phase[:, None]))
-    prompt = model.fast_share[:, None] * np.exp(-t / model.fast_tau[:, None])
-    after = ((1.0 - model.fast_share - model.pol_share)[:, None] * np.exp(-t / model.slow_tau[:, None]) * beating
-             + model.pol_share * np.exp(-t / model.pol_tau[:, None]) * polarised)
-    gain = (prompt + after) * (1.0 - np.exp(-t / model.rise_tau[:, None])) * model.amps[:, None]
+    gain = (tables.prompt * fallen(model.fast_tau)
+            + tables.slow * fallen(model.slow_tau) * beating
+            + tables.polarised * (np.exp(-age / model.pol_tau + 1j * tables.other * age))[:, None])
+    gain *= 1.0 - tables.rise * fallen(model.rise_tau)
     if since_release is not None:
-        harmonic = np.arange(count)[:, None]
-        gain = gain * np.exp(-(since_release + local)[None, :] * harmonic / _DAMPER_SECONDS)
+        gain *= tables.damper * np.exp(-since_release * np.arange(count) / _DAMPER_SECONDS)[:, None]
 
-    weights = _interpolation(frame_count)
-    gain_real, gain_imag = gain.real @ weights.T, gain.imag @ weights.T
-    increments = 2.0 * math.pi * hz / sample_rate
-    turn = phases[:count, None] + increments[:, None] * np.arange(frame_count)[None, :]
+    # How far the settling pitch has carried each partial on, at every control point and at the end
+    gliding = None
     drift = 0.0
     if model.glide > 0.0:
-        lift = lambda s: model.glide * model.glide_tau * (1.0 - np.exp(-s / model.glide_tau))
-        inside = np.arange(frame_count) / sample_rate
-        turn = turn + 2.0 * math.pi * hz[:, None] * (lift(age + inside) - lift(age))[None, :]
-        drift = 2.0 * math.pi * hz * (lift(age + frame_count / sample_rate) - lift(age))
-    signal = (gain_real * np.cos(turn) - gain_imag * np.sin(turn)).sum(axis=0)
+        left = model.glide * model.glide_tau * math.exp(-age / model.glide_tau)
+        lift = left * (1.0 - np.exp(-tables.samples / model.glide_tau))
+        gliding = 2.0 * math.pi * tables.hz[:, None] * lift[None, :]
+        drift = gliding[:, -1]
+        gliding = gliding[:, :-1]
+    signal = _sum_partials(gain, phases[:count], tables, gliding, frame_count)
     ahead = phases.copy()
-    ahead[:count] = np.mod(phases[:count] + increments * frame_count + drift, 2.0 * math.pi)
-    return signal.astype(np.float32), ahead
+    ahead[:count] = np.mod(phases[:count] + tables.increments * frame_count + drift, 2.0 * math.pi)
+    return signal, ahead

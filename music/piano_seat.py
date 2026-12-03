@@ -1,5 +1,6 @@
 # ABOUTME: Where the PSTR piano is heard from: close to the strings, at the player's seat (a spread blow, early
 # ABOUTME: reflections for each ear, a small room, the thump of the keys on their bed) or further off in the room.
+import functools
 from typing import NamedTuple
 
 import numpy as np
@@ -155,6 +156,13 @@ class PlayerSeat:
 def keybed_thump(velocity: float, sample_rate: int, vel_depth: float = 1.0) -> np.ndarray:
     """The key coming to rest on its bed, close to the player: a short, low, wooden thud."""
     velocity = float(np.clip(velocity, 0.0, 1.0))
+    loudest = _THUMP_LEVEL * hammer_gain(velocity, vel_depth) * hammer_strength(velocity) ** 0.6
+    return (_thud_shape(sample_rate) * loudest).astype(np.float32)
+
+
+@functools.lru_cache(maxsize=4)
+def _thud_shape(sample_rate: int) -> np.ndarray:
+    """The thud at full scale: every key lands the same way, only harder or softer."""
     t = np.arange(int(_THUMP_SECONDS * sample_rate)) / sample_rate
     noise = np.random.default_rng(_THUMP_SEED).uniform(-1.0, 1.0, len(t))
     b, a = butter(2, 220.0 / (sample_rate / 2.0))
@@ -162,5 +170,6 @@ def keybed_thump(velocity: float, sample_rate: int, vel_depth: float = 1.0) -> n
     thud = np.sin(2.0 * np.pi * _THUMP_HZ * t) + 1.5 * wood / np.abs(wood).max()
     shape = np.minimum(t / 0.004, 1.0) * np.exp(-t / 0.014) * np.clip((_THUMP_SECONDS - t) / 0.01, 0.0, 1.0)
     thud = thud * shape
-    loudest = _THUMP_LEVEL * hammer_gain(velocity, vel_depth) * hammer_strength(velocity) ** 0.6
-    return (thud / np.abs(thud).max() * loudest).astype(np.float32)
+    thud /= np.abs(thud).max()
+    thud.setflags(write=False)
+    return thud
