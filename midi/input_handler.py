@@ -1,7 +1,10 @@
 """Real-time MIDI input processing."""
 # ABOUTME: Handles MIDI input reading, note tracking, and velocity curve remapping.
 # ABOUTME: Velocity is remapped through the user-selected curve (and humanized) before callbacks fire.
+import ctypes
 import platform
+import re
+import sys
 
 import mido
 from typing import Set, Optional, Callable
@@ -10,6 +13,22 @@ from music.velocity_curves import apply_curve
 from music.humanize import VelocityHumanizer
 
 IS_ARM = platform.machine() in ("armv7l", "aarch64")
+
+
+def _keep_forever(port) -> None:
+    """Give up a port without ever destroying it; the system takes it back when the program ends."""
+    ctypes.pythonapi.Py_IncRef(ctypes.py_object(port))
+
+
+def _unplugged(port) -> bool:
+    """True when the keyboard behind an open port is no longer there."""
+    # Windows ends each name with a number that moves as other devices come and go
+    plain = lambda name: re.sub(r" \d+$", "", str(name))
+    try:
+        present = {plain(name) for name in mido.get_input_names()}
+    except Exception:
+        return False
+    return plain(getattr(port, "name", "")) not in present
 
 
 class MIDIInputHandler:
@@ -56,9 +75,16 @@ class MIDIInputHandler:
         """Close the current MIDI input device."""
         if self.port:
             try:
-                self.port.close()
+                # Windows: closing an unplugged keyboard fails inside the MIDI driver, and
+                # trying again as the port is destroyed corrupts memory and crashes the program
+                if sys.platform == "win32" and _unplugged(self.port):
+                    _keep_forever(self.port)
+                else:
+                    self.port.close()
             except Exception as e:
                 print(f"Error closing MIDI device: {e}")
+                if sys.platform == "win32":
+                    _keep_forever(self.port)
             finally:
                 self.port = None
 

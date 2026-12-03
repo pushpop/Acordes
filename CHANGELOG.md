@@ -47,6 +47,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 **Velocity recording script** - `uv run python tools/velocity_log.py` records the raw velocities your keyboard sends from very soft to very hard.
 
+**Quitting after a MIDI keyboard was unplugged** (Windows) - Acordes no longer exits with error -1073740940. A keyboard that is gone is left for Windows to reclaim instead of being closed, and a port that fails to close is never closed a second time.
+
 ### Fixed
 
 **Tambor per-pattern settings and drum editor** (desktop only) - ARM keeps the previous behaviour:
