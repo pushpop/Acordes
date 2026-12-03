@@ -11,6 +11,8 @@ from music.drum_kit import DrumKit
 from music.sample_player import SamplePlayer, shape_sample
 from music.piano_resonance import SympatheticStrings
 from music.soundboard import Soundboard
+from music.piano_body import PianoBody
+from music.piano_damper import damper_envelope, damper_touch
 from music.piano_tuning import TEMPERAMENTS, TUNINGS, tuning_table
 from music.piano_strings import MAX_PARTIALS, StringStrike, hammer_knock, render_strings, strike_model
 from scipy.signal import lfilter
@@ -20,6 +22,7 @@ from scipy.signal import lfilter
 _SIDE_DELAYS = (29, 41)
 _SIDE_GAIN = 0.6
 _PIANO_SIDE = 0.35
+_DAMPER_TOUCH = 0.25            # peak of the damper's brush against the string's loudness
 _SIDE_B = [np.array([-_SIDE_GAIN] + [0.0] * (d - 1) + [1.0]) for d in _SIDE_DELAYS]
 _SIDE_A = [np.array([1.0] + [0.0] * (d - 1) + [-_SIDE_GAIN]) for d in _SIDE_DELAYS]
 from music.tine_beam import tine_geometry
@@ -264,6 +267,8 @@ class Voice:
         self.string_phases: np.ndarray = np.zeros(MAX_PARTIALS)
         # The soundboard still ringing from this voice's strikes: [mode strengths, samples since the blow]
         self.board_rings: list = []
+        # How loud the damper brushes the string, set as the key comes up
+        self.damper_level = 0.0
         # State of the two all-pass stages that spread a piano note across the stereo field
         self.side_state = [np.zeros(n) for n in _SIDE_DELAYS]
 
@@ -564,6 +569,7 @@ class Voice:
         self.tine_knock_pos = 0
         self.string_phases[:] = 0.0
         self.board_rings = []
+        self.damper_level = 0.0
         for state in self.side_state:
             state[:] = 0.0
         self.sustained = False
@@ -951,6 +957,8 @@ class SynthEngine:
         self._sympathetic = None if self._IS_ARM else SympatheticStrings(self.sample_rate)
         # And its soundboard, whose resonances each hammer blow rings (desktop only)
         self._soundboard = None if self._IS_ARM else Soundboard(self.sample_rate)
+        # And the body that rings on in the low and middle range after the dampers (desktop only)
+        self._piano_body = None if self._IS_ARM else PianoBody(self.sample_rate)
         # How much strikes differ and held notes move: 1.0 normally, 0.0 for none
         self._tine_variation = 1.0
 
@@ -2241,7 +2249,14 @@ class SynthEngine:
             # voices don't beat together long enough to produce an audible AM artifact.
             if voice.release_time_cap > 0.0:
                 time_const = min(time_const, voice.release_time_cap)
-            envelope = voice.release_start_level * np.exp(-times / time_const)
+            felt = (self.waveform == "piano_string" and voice.drum_env is None and not self._IS_ARM
+                    and voice.release_time_cap <= 0.0)
+            if felt:
+                # A piano's damper: it lands softly, and the long bass strings take it longer
+                envelope = voice.release_start_level * damper_envelope(
+                    voice.midi_note if voice.midi_note is not None else 60, time_const, times)
+            else:
+                envelope = voice.release_start_level * np.exp(-times / time_const)
             ANTI_R = 0.002
             if times[0] < ANTI_R:
                 mask = times < ANTI_R
@@ -2252,7 +2267,7 @@ class SynthEngine:
             # soft note-off velocities (rel_mod > 1) don't cause an audible hard
             # cut before the exponential reaches inaudible levels.
             # 10 time constants → exp(-10) ≈ 0.00005, well below the 0.001 threshold.
-            if envelope[-1] < 0.001 or times[-1] > time_const * 10: voice.reset()
+            if envelope[-1] < 0.001 or times[-1] > time_const * (20 if felt else 10): voice.reset()
             elif not self._IS_ARM and envelope[-1] < self._TAIL_FLOOR:
                 voice.tail_fading = True   # fade out and free the voice instead of ringing on
         elif voice.note_active:
@@ -2477,6 +2492,7 @@ class SynthEngine:
                 knock = knock.copy()
                 knock[:len(rest)] += rest[:len(knock)]
             voice.tine_knock, voice.tine_knock_pos = knock, 0
+            voice.damper_level = 0.0
             if self._soundboard is not None:
                 # A blow on a string still ringing the board adds to what is there
                 voice.board_rings.append([self._soundboard.strike(int(note), velocity, self.piano_body), 0])
@@ -2496,6 +2512,11 @@ class SynthEngine:
                 signal += self._soundboard.render(ring[0], ring[1], frame_count)
                 ring[1] += frame_count
             voice.board_rings = [r for r in voice.board_rings if r[1] < self._soundboard.length]
+        if since is not None:
+            # The felt landing on a ringing string: a faint brush, as loud as the string is
+            if since == 0.0:
+                voice.damper_level = _DAMPER_TOUCH * float(np.sqrt(np.mean(signal ** 2)))
+            signal += voice.damper_level * damper_touch(int(round(since * self.sample_rate)), frame_count)
         return signal
 
     # ── Electric piano (tine) synthesis ─────────────────────────────────────
@@ -3527,6 +3548,8 @@ class SynthEngine:
                 self.sustain_pedal = False
                 if self._sympathetic is not None:
                     self._sympathetic.reset()
+                if self._piano_body is not None:
+                    self._piano_body.reset()
                 self._looper_sounding.clear()
                 # A press queued before the silence must not put the pedal back down
                 pending_notes = [p for p in pending_notes if p['type'] != 'sustain_pedal']
@@ -4344,6 +4367,7 @@ class SynthEngine:
                         ghost_slot.tine_knock = best_v.tine_knock
                         ghost_slot.string_phases[:] = best_v.string_phases
                         ghost_slot.board_rings = [list(r) for r in best_v.board_rings]
+                        ghost_slot.damper_level = best_v.damper_level
                         ghost_slot.tine_knock_pos = best_v.tine_knock_pos
                         ghost_slot.drum_env = best_v.drum_env
                         ghost_slot.drum_sound = best_v.drum_sound
@@ -4986,6 +5010,7 @@ class SynthEngine:
                 # triggered (in _trigger_note) and decremented here while draining so
                 # the callback returns to silence naturally once the tail expires.
                 if (self._fx_tail_samples <= 0 and self._metro_click_buf is None
+                        and not (self._piano_body is not None and self._piano_body.awake)
                         and not self._sample_player.active and not self._looper_clicks):
                     if not self._IS_ARM and self._level_shm is not None:
                         # The screen reads the looper from here, so it must not
@@ -5514,6 +5539,14 @@ class SynthEngine:
                 answer = self._sympathetic.process(0.5 * (mixed_l + mixed_r), self.sustain_pedal)
                 mixed_l += answer
                 mixed_r += answer
+
+            # The piano's body: fed while the piano sounds, and left to ring out by itself
+            if self._piano_body is not None and (self.waveform == "piano_string" or self._piano_body.awake):
+                dry = (0.5 * (mixed_l + mixed_r) if self.waveform == "piano_string"
+                       else np.zeros(frame_count, dtype=np.float32))
+                bloom_l, bloom_r = self._piano_body.process(dry, self.piano_body)
+                mixed_l += bloom_l
+                mixed_r += bloom_r
 
             # ── BBD-style Chorus (bypass when chorus_mix == 0) ───────────────
             # All taps read from the same shared ring buffer. Four LFO phases

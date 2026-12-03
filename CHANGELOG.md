@@ -33,6 +33,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 **PSTR key by key tuning and temperaments** (desktop only) - all 88 keys are tuned from a table. Tuning chooses how the octaves are stretched: Tuner (default) sets them octave by octave on the partials of the model's own strings, Railsback follows a measured grand piano curve; the Stiffness knob scales both, and every key carries a small fixed error like a real tuning. Temper chooses Equal, Werckmeister III, Vallotti, Kirnberger III or quarter-comma Meantone, and Key the note it is built on; A4 stays at 440 Hz. With PSTR chosen these three rows sit where the filter EG is on other waves (it is held still on PSTR). This replaces the single stretch curve of the stretch tuning change above.
 
+**PSTR felt damper and body bloom** (desktop only) - letting a key go no longer stops the whole instrument at once. The felt lands softly, takes longer on the bass strings than the treble (the Damper setting still scales it) and brushes the string faintly, while a shared body resonance in the low and middle range keeps ringing for about a second. The Body knob sets how much of it there is.
+
 ### Fixed
 
 **Tambor per-pattern settings and drum editor** (desktop only) - ARM keeps the previous behaviour:
