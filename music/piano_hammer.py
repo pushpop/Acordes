@@ -3,7 +3,8 @@
 import numpy as np
 
 SOFTEST_SPEED, FASTEST_SPEED = 0.35, 5.5   # metres per second, the barely sounding blow and the hardest
-_RANGE_DB = 40.0                           # between those two, at full velocity depth
+_RANGE_DB = 50.0                           # between those two, at full velocity depth
+_UPPER_SHARE = 0.35                        # how much steeper the loudness falls in the upper keys
 
 _REFERENCE = 0.8                           # a firm blow: the felt's voicing is set here
 _REFERENCE_HZ = 6800.0                     # where the felt's pulse starts losing the highs on it
@@ -11,6 +12,7 @@ _REFERENCE_HZ = 6800.0                     # where the felt's pulse starts losin
 # hammers of the treble change more than the big soft ones of the bass
 _FOLLOW_MIDI = np.array([21.0, 60.0, 108.0])
 _FOLLOW = np.array([0.88, 1.0, 1.1])
+_SOFT_FOLLOW = 1.3                 # below the reference the felt softens faster than it hardens above
 _LOWEST_HZ = 350.0
 
 
@@ -29,11 +31,15 @@ def hammer_strength(velocity: float) -> float:
 
 
 def hammer_gain(velocity: float, depth: float = 1.0) -> float:
-    """How loud the blow is against the hardest: even steps in decibels over the keys.
+    """How loud the blow is against the hardest, in decibels spread over the keys.
 
-    `depth` is the Velocity Depth control: 0 makes every key as loud as the hardest.
+    Easing off from a full blow loses loudness quickly, so a half press is clearly softer; towards
+    the softest keys the steps get smaller. `depth` is the Velocity Depth control: 0 makes every
+    key as loud as the hardest.
     """
-    return 10.0 ** (-_RANGE_DB * float(np.clip(depth, 0.0, 1.0)) * (1.0 - _unit(velocity)) / 20.0)
+    eased = 1.0 - _unit(velocity)
+    fallen = eased * (1.0 + _UPPER_SHARE * (1.0 - eased))
+    return 10.0 ** (-_RANGE_DB * float(np.clip(depth, 0.0, 1.0)) * fallen / 20.0)
 
 
 def felt_cutoff(note: int, velocity: float) -> float:
@@ -44,9 +50,12 @@ def felt_cutoff(note: int, velocity: float) -> float:
     """
     follow = float(np.interp(note, _FOLLOW_MIDI, _FOLLOW))
     ratio = hammer_speed(velocity) / hammer_speed(_REFERENCE)
+    if ratio < 1.0:
+        follow *= _SOFT_FOLLOW
     return max(_LOWEST_HZ, _REFERENCE_HZ * ratio ** follow)
 
 
 def felt_slope(velocity: float) -> float:
     """How steeply the highs fall past that: soft felt rounds off more sharply than packed felt."""
-    return 1.2 + 0.35 * (_REFERENCE - _unit(velocity))
+    below = _REFERENCE - _unit(velocity)
+    return 1.2 + (0.65 if below > 0.0 else 0.35) * below

@@ -33,6 +33,8 @@ _KNOCK_SCALE = np.array([1.0, 0.8, 0.45])
 # soundboard have to be set moving; the high keys speak at once
 _RISE_MIDI = np.array([21.0, 60.0, 108.0])
 _RISE_SECONDS = np.array([0.030, 0.008, 0.001])
+_RISE_FOLLOW = 2.2                 # how much longer a note takes to speak as the key slows
+_RISE_LONGEST = 0.045
 # A string struck hard swings wide, which adds to its tension and raises its pitch; as the swing dies
 # the pitch falls back. At the strongest blow it starts this much sharp (about 9 cents), a little
 # less up the keyboard, and settles over about a second (measured on a grand: Chabassier et al. 2012)
@@ -191,7 +193,9 @@ def strike_model(note: int, velocity: float, frequency: float, partial_decay: fl
     phase = 1.2 * variation * rng.uniform(-1.0, 1.0, (strings, last))
     pan = 0.5 + 0.22 * float(np.clip((note - 60) / 36.0, -1.0, 1.0))
     start = -0.5 * math.pi + 1.0 * variation * rng.uniform(-1.0, 1.0, last)
-    rise = float(np.interp(note, _RISE_MIDI, _RISE_SECONDS)) * (1.3 - 0.8 * velocity)
+    # A slow hammer stays on the string longer, so the note speaks more slowly
+    rise = min(float(np.interp(note, _RISE_MIDI, _RISE_SECONDS)) * 0.66 * math.exp(_RISE_FOLLOW * (0.8 - velocity)),
+               _RISE_LONGEST)
     rise_tau = rise / n ** 0.7
     glide = _GLIDE_MAX * float(np.interp(note, _GLIDE_MIDI, _GLIDE_SCALE)) * hammer_strength(velocity) ** 1.5
     # The bridge pulls the unison strings' higher partials towards each other, so they beat
@@ -275,7 +279,7 @@ def hammer_knock(note: int, velocity: float, sample_rate: int, rng: np.random.Ge
     sound *= 1.0 - np.exp(-t / 0.0015)                          # starts from silence
     sound *= np.linspace(1.0, 0.0, len(t)) ** 0.25              # and ends there
     # The thud follows the blow, and falls away a little faster than the strings do
-    loudest = (0.32 * hammer_gain(velocity, vel_depth) * hammer_strength(velocity) ** 0.6 * float(np.interp(note, _KNOCK_MIDI, _KNOCK_SCALE))
+    loudest = (0.32 * hammer_gain(velocity, vel_depth) * hammer_strength(velocity) * float(np.interp(note, _KNOCK_MIDI, _KNOCK_SCALE))
                * (1.0 + 0.15 * variation * rng.uniform(-1, 1)) * (0.2 + 1.6 * body))
     return (sound * loudest / (np.abs(sound).max() + 1e-9)).astype(np.float32)
 

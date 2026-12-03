@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+**PSTR answers the touch more** (desktop only) - A half press now sits clearly below a full one (AP Grand Felt about 18 dB instead of 12, Concert 22 instead of 14.5), with the full blow sounding as before. A slow key also speaks more slowly (middle C about 20 ms when slow, 3.4 ms at full), its felt stays rounder up the keys, and the hammer knock and keybed thud fall away faster than the strings.
+
 **PSTR costs less to play** (desktop only) - Fast playing could run out of time in the audio callback and crackle. The strings of a note are now added up from tables kept with the strike (about 2.5 times quicker per voice, same sound to within 55 dB) and the key's thud on its bed is shaped once. Measured at a 480 sample buffer with 12 random notes a second: mean load from 1.03 to about 0.70 of the buffer. Very fast playing can still run over at small buffers; 1024 samples leaves room.
 
 **PSTR wave is a struck-string piano** (desktop only) - ARM keeps the original PSTR. Up to 24 inharmonic partials, 1 to 3 beating strings per note, felt hammer (harder key is brighter and louder, strike-point notch), each partial rings on its own clock so a held note fades by itself, hammer knock, soundboard, bass-left/treble-right pan, damper takes the highs first. PT is unchanged.

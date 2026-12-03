@@ -1,4 +1,4 @@
-# ABOUTME: Tests the PSTR hammer (desktop): one law from key velocity to hammer speed, loudness spread evenly over
+# ABOUTME: Tests the PSTR hammer (desktop): one law from key velocity to hammer speed, loudness spread over
 # ABOUTME: the keys, felt that hardens with speed, and no second velocity curve. Run: uv run python -m pytest tests/test_piano_hammer.py -q
 import numpy as np
 import pytest
@@ -23,15 +23,16 @@ def test_the_key_sets_the_hammer_s_speed_by_equal_ratios():
     assert hammer_strength(1.0) == pytest.approx(1.0) and 0.0 < hammer_strength(0.2) < 0.15
 
 
-def test_the_loudness_is_spread_evenly_over_the_keys():
+def test_the_loudness_falls_quickest_just_below_a_full_blow():
     levels = [db(hammer_gain(v / 4)) for v in range(5)]
     assert levels[-1] == pytest.approx(0.0)
-    assert levels[0] == pytest.approx(-40.0)
-    assert np.ptp(np.diff(levels)) < 1e-9
+    assert levels[0] == pytest.approx(-50.0)
+    assert np.all(np.diff(levels) > 8.0)                   # every quarter of the keys still counts
+    assert np.all(np.diff(np.diff(levels)) > 0.0)
 
 
 def test_the_velocity_depth_scales_that_one_law():
-    assert db(hammer_gain(0.0, 0.5)) == pytest.approx(-20.0)
+    assert db(hammer_gain(0.0, 0.5)) == pytest.approx(-25.0)
     assert hammer_gain(0.1, 0.0) == pytest.approx(1.0)
 
 
@@ -58,7 +59,7 @@ def loudness(velocity, **settings):
 
 
 def test_the_whole_keyboard_range_spans_a_piano_s_dynamics():
-    assert 33.0 < loudness(127) - loudness(1) < 46.0
+    assert 45.0 < loudness(127) - loudness(1) < 62.0
 
 
 def test_the_soft_half_of_the_keys_is_no_longer_flat():

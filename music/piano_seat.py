@@ -156,7 +156,7 @@ class PlayerSeat:
 def keybed_thump(velocity: float, sample_rate: int, vel_depth: float = 1.0) -> np.ndarray:
     """The key coming to rest on its bed, close to the player: a short, low, wooden thud."""
     velocity = float(np.clip(velocity, 0.0, 1.0))
-    loudest = _THUMP_LEVEL * hammer_gain(velocity, vel_depth) * hammer_strength(velocity) ** 0.6
+    loudest = _THUMP_LEVEL * hammer_gain(velocity, vel_depth) * hammer_strength(velocity)
     return (_thud_shape(sample_rate) * loudest).astype(np.float32)
 
 
