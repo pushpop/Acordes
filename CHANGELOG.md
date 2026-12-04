@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+**PSTR higher notes leave a halo** (desktop only) - Above the low body bloom (up to 520 Hz) the board now also answers from 520 Hz to 4.2 kHz with a shorter, fainter ring, so a damped high note no longer ends in near silence. While a key is held it surrounds the note some 11 to 18 dB under it. The Body control sets its strength with the bloom's.
+
 **PSTR strings have a place** (desktop only) - A map of all 88 keys (typical concert grand lengths and slants, the bass strings crossing the tenor, two bridges) decides where each note reaches your ears from at the Player and Room settings of Listen: left to right, a fraction of a millisecond later and duller in the further ear. The short bass bridge also drives the lowest soundboard modes less than the long bridge. Close listening places notes as before.
 
 **PSTR lets go more like a grand** (desktop only) - The keys from F#6 up have no dampers and ring on after release, with the dampers growing weaker over the few keys below. From C5 to the last damper the damping is gentler, with the upper partials going well ahead of the fundamental. How fast the key comes up now matters only moderately. Longer releases keep more voices sounding, so very busy playing costs somewhat more.

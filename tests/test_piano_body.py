@@ -31,7 +31,7 @@ def test_it_rings_on_after_the_sound_has_stopped_then_dies():
 def test_the_low_range_blooms_far_more_than_the_highs():
     low, _ = run(burst(150.0))
     high, _ = run(burst(4000.0))
-    assert rms(low, 0.25, 0.5) > 8.0 * rms(high, 0.25, 0.5)
+    assert rms(low, 0.25, 0.5) > 3.0 * rms(high, 0.25, 0.5)      # the highs leave only the fainter halo
 
 
 def test_every_low_note_is_answered_much_alike():
