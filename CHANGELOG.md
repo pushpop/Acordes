@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+**PSTR open strings ring in two crossed groups** (desktop only) - With the pedal down the sympathetic strings now include the wound bass strings an octave under the others, so deep notes find an answer of their own. Each group is driven mostly through its own bridge, and the bass group is heard to the right of the tenor group, where its crossing strings lie.
+
 **PSTR higher notes leave a halo** (desktop only) - Above the low body bloom (up to 520 Hz) the board now also answers from 520 Hz to 4.2 kHz with a shorter, fainter ring, so a damped high note no longer ends in near silence. While a key is held it surrounds the note some 11 to 18 dB under it. The Body control sets its strength with the bloom's.
 
 **PSTR strings have a place** (desktop only) - A map of all 88 keys (typical concert grand lengths and slants, the bass strings crossing the tenor, two bridges) decides where each note reaches your ears from at the Player and Room settings of Listen: left to right, a fraction of a millisecond later and duller in the further ear. The short bass bridge also drives the lowest soundboard modes less than the long bridge. Close listening places notes as before.

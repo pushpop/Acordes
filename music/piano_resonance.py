@@ -1,5 +1,5 @@
 # ABOUTME: Sympathetic strings for the PSTR wave: with the sustain pedal down the undamped strings ring in
-# ABOUTME: answer to whatever is played, each strongest where the sound holds one of its own harmonics.
+# ABOUTME: answer to whatever is played, in two groups: the wound bass strings and those crossing under them.
 import math
 
 import numpy as np
@@ -12,14 +12,19 @@ _RING_SECONDS = 3.0          # time to fall 60 dB with the pedal down
 _DAMPED_SECONDS = 0.06       # and with the dampers on the strings
 _DRIVE = 0.006               # how much of the sound reaches the strings through the board
 _LOSS = 0.35                 # each pass the string loses this share of its highs (a soft top)
+# The wound strings on the bass bridge, an octave under the others
+_BASS_STRING_MIDI = np.arange(24, 36)
+_ACROSS = 0.4                # how much of one bridge's sound reaches the other group through the board
+_GROUP_LEVEL = 0.75          # each group against a single one, so the two together are about as loud
+_CROSSED = 0.25              # the bass strings cross to the right, the tenor ones lie to the left
 
 
 class SympatheticStrings:
     """A dozen feedback strings (delay lines) driven by the piano's own sound."""
 
-    def __init__(self, sample_rate: int):
+    def __init__(self, sample_rate: int, notes: np.ndarray = _STRING_MIDI):
         self.sample_rate = sample_rate
-        hz = 440.0 * 2.0 ** ((_STRING_MIDI - 69) / 12.0)
+        hz = 440.0 * 2.0 ** ((np.asarray(notes) - 69) / 12.0)
         self._delay = sample_rate / hz                       # samples per trip, a fraction
         whole = int(math.ceil(self._delay.max())) + 4
         self._size = 1 << int(math.ceil(math.log2(whole * 4)))
@@ -76,3 +81,23 @@ class SympatheticStrings:
             self._lines[:] = 0.0
             self._smooth[:] = 0.0
         return out.astype(np.float32)
+
+
+class CrossedStrings:
+    """The open strings in their two groups, as a grand strings them: the wound ones on the short bass
+    bridge, slanting across and above those on the long bridge."""
+
+    def __init__(self, sample_rate: int):
+        self._bass = SympatheticStrings(sample_rate, _BASS_STRING_MIDI)
+        self._long = SympatheticStrings(sample_rate)
+
+    def reset(self) -> None:
+        self._bass.reset()
+        self._long.reset()
+
+    def process(self, bass_sound: np.ndarray, other_sound: np.ndarray, pedal_down: bool):
+        """The answer, left and right, to one buffer of sound from the bass bridge and from the long one."""
+        low = self._bass.process(bass_sound + _ACROSS * other_sound, pedal_down) * _GROUP_LEVEL
+        high = self._long.process(other_sound + _ACROSS * bass_sound, pedal_down) * _GROUP_LEVEL
+        return (low * (1.0 - _CROSSED) + high * (1.0 + _CROSSED),
+                low * (1.0 + _CROSSED) + high * (1.0 - _CROSSED))

@@ -9,12 +9,12 @@ import numpy as np
 from music.drum_clock import DrumClock
 from music.drum_kit import DrumKit
 from music.sample_player import SamplePlayer, shape_sample
-from music.piano_resonance import SympatheticStrings
+from music.piano_resonance import CrossedStrings
 from music.soundboard import Soundboard
 from music.piano_body import PianoBody
 from music.feedback_lines import lean_of
 from music.piano_ears import EarState, hear
-from music.piano_map import placement
+from music.piano_map import on_bass_bridge, placement
 from music.piano_damper import damper_envelope, damper_reach, damper_touch, lift_scale
 from music.piano_seat import LISTENS, PlayerSeat, keybed_thump
 from music.piano_tuning import TEMPERAMENTS, TUNINGS, tuning_table
@@ -968,7 +968,7 @@ class SynthEngine:
         self.piano_listen = "player"
         self._tine_rng = np.random.default_rng()   # every knock is a little different
         # The piano's undamped strings, ringing in answer while the pedal is down (desktop only)
-        self._sympathetic = None if self._IS_ARM else SympatheticStrings(self.sample_rate)
+        self._sympathetic = None if self._IS_ARM else CrossedStrings(self.sample_rate)
         # And its soundboard, whose resonances each hammer blow rings (desktop only)
         self._soundboard = None if self._IS_ARM else Soundboard(self.sample_rate)
         # And the body that rings on in the low and middle range after the dampers (desktop only)
@@ -1040,6 +1040,7 @@ class SynthEngine:
         # the hot path prevents GC-pause deadline misses that cause clicks.
         _bs = self._alloc_size
         self._cb_mixed_l  = np.zeros(_bs, dtype=np.float32)
+        self._cb_bass_bus = np.zeros(_bs, dtype=np.float32)     # what reaches the piano's bass bridge
         self._drum_bus_l  = np.zeros(max(_bs, 8192), dtype=np.float32)
         self._drum_bus_r  = np.zeros(max(_bs, 8192), dtype=np.float32)
         self._cb_mixed_r  = np.zeros(_bs, dtype=np.float32)
@@ -4914,6 +4915,8 @@ class SynthEngine:
             mixed_l = self._cb_mixed_l[:frame_count]
             mixed_r = self._cb_mixed_r[:frame_count]
             mixed_l.fill(0.0)
+            bass_bus = self._cb_bass_bus[:frame_count]
+            bass_bus.fill(0.0)
             mixed_r.fill(0.0)
 
             # ── Arpeggiator clock (audio-thread driven, sample-accurate) ────
@@ -5522,6 +5525,8 @@ class SynthEngine:
                             ear_l, ear_r = hear(v_samples, v.ear_place, v.ears, self.sample_rate)
                         mixed_l += (ear_l + _PIANO_SIDE * side_samples) * np.cos(ang) * mix_scale
                         mixed_r += (ear_r - _PIANO_SIDE * side_samples) * np.sin(ang) * mix_scale
+                        if self.sustain_pedal and v.midi_note is not None and on_bass_bridge(v.midi_note):
+                            bass_bus += v_samples * np.float32(0.5 * (np.cos(ang) + np.sin(ang)) * mix_scale)
                     else:
                         mixed_l += v_samples * np.cos(ang) * mix_scale
                         mixed_r += v_samples * np.sin(ang) * mix_scale
@@ -5582,9 +5587,10 @@ class SynthEngine:
 
             # Sympathetic strings: with the pedal down the other strings ring along with the piano
             if self._sympathetic is not None and self.waveform == "piano_string" and not self._IS_ARM:
-                answer = self._sympathetic.process(0.5 * (mixed_l + mixed_r), self.sustain_pedal)
-                mixed_l += answer
-                mixed_r += answer
+                others = 0.5 * (mixed_l + mixed_r) - bass_bus
+                answer_l, answer_r = self._sympathetic.process(bass_bus, others, self.sustain_pedal)
+                mixed_l += answer_l
+                mixed_r += answer_r
 
             # The piano's body: fed while the piano sounds, and left to ring out by itself
             if self._piano_body is not None and (self.waveform == "piano_string" or self._piano_body.awake):
