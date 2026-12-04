@@ -40,6 +40,10 @@ class FeedbackLines:
         """Change how long the lows take to fall 60 dB; what is ringing carries on from where it is."""
         self._gain = 10.0 ** (-3.0 * self._delays / (self._sample_rate * ring_seconds))
 
+    def set_width(self, width: float) -> None:
+        """Change how different the two ears are."""
+        self._width = width
+
     def reset(self) -> None:
         self._lines = np.zeros((len(self._delays), self._size))
         self._smooth = np.zeros(len(self._delays))

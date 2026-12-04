@@ -2,7 +2,7 @@
 # ABOUTME: strings crossing the tenor, the two bridges, and from where a note reaches the listener's two ears.
 import functools
 import math
-from typing import NamedTuple, Optional, Tuple
+from typing import NamedTuple, Tuple
 
 import numpy as np
 
@@ -29,6 +29,11 @@ _DELAY_SHARE = 0.45                  # of the true time between the ears, so mon
 _DELAY_MOST = 0.0003
 _DELAY_CYCLES = 0.12                 # and never more than this share of the note's own period
 _SHADE_PER_SINE = 0.6                # how much of the far ear's sound passes behind the head
+# Binaural listening, for headphones: the player's seat with a round head between the ears
+_HEAD_RADIUS = 0.0875
+_NEAR_BRIGHTER, _FAR_DULLER = 1.1, 1.3      # the highs at each ear, by the sine of the direction
+_FARTHEST_HIGHS = 0.18               # what is left of them at the most shaded ear
+_HEAD_SIDE = 0.0                     # no stereo spread: it would pull the low notes off the head's side
 
 
 class Placement(NamedTuple):
@@ -37,6 +42,31 @@ class Placement(NamedTuple):
     delay_right: float
     shade_left: float                # share of each ear's sound dulled by the head
     shade_right: float
+    side: float = 1.0                # share of the usual stereo spread
+
+
+class HeadPlacement(NamedTuple):
+    """How a note reaches the two ears of a round head: for headphones."""
+    delay_left: float                # seconds each ear hears it after the other (one of them is 0)
+    delay_right: float
+    bright_left: float               # how strong the highs are at each ear; the lows go round the head
+    bright_right: float
+    pan: float = 0.5                 # the head sets left and right, no pan control does
+    side: float = _HEAD_SIDE
+
+
+def _head(note: int) -> HeadPlacement:
+    behind, above = _SEATS["player"]
+    x, y = _source(note)
+    ahead = math.hypot(y + behind, above)
+    angle = math.atan2(x, ahead)                      # to the right of straight ahead
+    sine = math.sin(angle)
+    later = _HEAD_RADIUS / _SOUND_SPEED * (abs(angle) + abs(sine))      # round the head, as Woodworth has it
+    near, far = 1.0 + _NEAR_BRIGHTER * abs(sine), max(_FARTHEST_HIGHS, 1.0 - _FAR_DULLER * abs(sine))
+    even = math.sqrt(0.5 * (near * near + far * far))     # the two ears' highs together stay as strong
+    near, far = near / even, far / even
+    return HeadPlacement(later if sine > 0.0 else 0.0, later if sine < 0.0 else 0.0,
+                         far if sine > 0.0 else near, near if sine > 0.0 else far)
 
 
 def string_length(note: int) -> float:
@@ -75,8 +105,11 @@ def _source(note: int) -> Tuple[float, float]:
 
 
 @functools.lru_cache(maxsize=512)
-def placement(note: int, position: str) -> Optional[Placement]:
-    """How a note reaches a listener's ears from the seat or the room; None when listening close."""
+def placement(note: int, position: str):
+    """How a note reaches a listener's ears: a Placement from the seat or the room, a HeadPlacement
+    for binaural listening, None when listening close."""
+    if position == "binaural":
+        return _head(note)
     if position not in _SEATS:
         return None
     behind, above = _SEATS[position]

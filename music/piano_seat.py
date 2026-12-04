@@ -1,5 +1,5 @@
 # ABOUTME: Where the PSTR piano is heard from: close to the strings, at the player's seat (a spread blow, early
-# ABOUTME: reflections for each ear, a small room, the thump of the keys on their bed) or further off in the room.
+# ABOUTME: reflections, a small room, the keys' thump), further off in the room, or binaurally on headphones.
 import functools
 from typing import NamedTuple
 
@@ -18,6 +18,12 @@ _SPREAD_GAIN = 0.45
 # floor, then the nearer walls
 _REFLECTIONS = (((0.0009, 0.15), (0.0027, -0.12), (0.0063, 0.10), (0.0117, -0.08), (0.0191, 0.065), (0.0269, -0.05)),
                 ((0.0013, 0.135), (0.0034, 0.11), (0.0071, -0.095), (0.0139, 0.075), (0.0223, -0.065), (0.0313, 0.045)))
+# The same early reflections for headphones, each from its own direction: (seconds, strength, degrees to
+# the right of straight ahead): lid, music desk, keybed, floor, left wall, right wall, wall behind
+_HEAD_REFLECTIONS = ((0.0009, 0.15, 8.0), (0.0021, -0.11, -20.0), (0.0038, 0.10, 30.0), (0.0066, -0.09, -5.0),
+                     (0.0123, 0.085, -80.0), (0.0187, -0.075, 75.0), (0.0262, 0.06, 160.0))
+_HEAD_SECONDS = 0.0875 / 343.0       # sound's time across a head's radius
+_HEAD_SHADE = 0.45                   # how much of a reflection the further ear loses, by the sine of its direction
 _REFLECTION_HZ = 4500.0              # what bounces back is duller than what comes straight
 _AIR_HZ = 6000.0                     # above this the player, off the strings' axis, hears a little less
 _AIR_SHARE = 0.32                    # how much of that top is lost
@@ -35,15 +41,18 @@ class _Place(NamedTuple):
     air: float            # share of the far top that is lost
     ring: float           # seconds the room takes to fall 60 dB
     thump: float          # the keybed, against how the player hears it
+    head: float = 0.0     # 1 for a round head between the ears (headphones)
+    width: float = _ROOM_WIDTH   # how differently the room reaches the two ears
 
 
 _PLACES = {
     "close": _Place(0.0, 0.93, 1.0, 0.0, 0.32, 0.55, 0.0),
     "player": _Place(1.0, 0.93, 1.0, 0.035, 0.32, 0.55, 1.0),    # direct: about as loud as the bare piano
     "room": _Place(1.0, 0.66, 1.4, 0.06, 0.5, 1.2, 0.35),
+    "binaural": _Place(1.0, 0.93, 1.0, 0.045, 0.32, 0.55, 1.0, 1.0, 1.0),
 }
 # Names shown on the Synth screen
-LISTENS = {"close": "Close", "player": "Player", "room": "Room"}
+LISTENS = {"close": "Close", "player": "Player", "room": "Room", "binaural": "Binaural"}
 
 _THUMP_SECONDS = 0.08
 _THUMP_HZ = 105.0
@@ -64,7 +73,8 @@ class PlayerSeat:
             b[0], b[n], a[0], a[n] = _SPREAD_GAIN, 1.0, 1.0, _SPREAD_GAIN
             self._spread.append((b, a))
         self._taps = [[(int(round(seconds * sample_rate)), gain) for seconds, gain in ear] for ear in _REFLECTIONS]
-        self._longest = max(delay for ear in self._taps for delay, _ in ear)
+        self._head_taps = [self._around_the_head(sign, sample_rate) for sign in (-1.0, 1.0)]
+        self._longest = max(delay for ear in self._taps + self._head_taps for delay, _ in ear)
         self._dull = butter(1, _REFLECTION_HZ / nyquist)
         self._air = butter(1, _AIR_HZ / nyquist, "highpass")
         self._room_band = butter(1, [_ROOM_LOW_HZ / nyquist, _ROOM_HIGH_HZ / nyquist], "bandpass")
@@ -74,6 +84,18 @@ class PlayerSeat:
         self._now = _PLACES[self.position]         # moves to the chosen place over one buffer
         self.awake = False
         self.reset()
+
+    @staticmethod
+    def _around_the_head(ear: float, sample_rate: int):
+        """One ear's (delay, strength) for each reflection; `ear` is -1 the left, 1 the right."""
+        taps = []
+        for seconds, gain, degrees in _HEAD_REFLECTIONS:
+            sine = float(np.sin(np.radians(degrees)))
+            late = _HEAD_SECONDS * np.arcsin(min(1.0, abs(sine))) + _HEAD_SECONDS * abs(sine)
+            far = ear * sine < 0.0
+            taps.append((int(round((seconds + (late if far else 0.0)) * sample_rate)),
+                         gain * (1.0 - _HEAD_SHADE * abs(sine) if far else 1.0)))
+        return taps
 
     @property
     def thump(self) -> float:
@@ -90,6 +112,8 @@ class PlayerSeat:
         self._spread_state = [[np.zeros(len(a) - 1) for _, a in self._spread] for _ in range(2)]
         self._past = [np.zeros(self._longest) for _ in self._taps]
         self._dull_state = [np.zeros(1), np.zeros(1)]
+        self._ahead_past = np.zeros(self._longest)       # both sides together, for the head's reflections
+        self._ahead_state = np.zeros(1)
         self._air_state = [np.zeros(1), np.zeros(1)]
         self._room_state = np.zeros(len(self._room_band[0]) - 1)
         self._room.reset()
@@ -113,6 +137,13 @@ class PlayerSeat:
         glide = {name: np.linspace(was, will, frames + 1)[1:]
                  for name, was, will in zip(_Place._fields, self._now, aim)}
         self._now = aim
+        self._room.set_width(aim.width)
+        heady = not close and (glide["head"].max() > 0.0)
+        if heady:
+            together, self._ahead_state = lfilter(*self._dull, 0.5 * (left + right).astype(np.float64),
+                                                  zi=self._ahead_state)
+            ahead = np.concatenate([self._ahead_past, together])
+            self._ahead_past = ahead[-self._longest:]
         ears = []
         for ear, sound in enumerate((left, right)):
             bare = sound.astype(np.float64)
@@ -130,6 +161,12 @@ class PlayerSeat:
             for delay, gain in self._taps[ear]:
                 bounced += gain * line[self._longest - delay:self._longest - delay + frames]
             self._past[ear] = line[-self._longest:]
+            if heady:
+                # The walls as a head hears them: the same sound to both ears, each from its own side
+                around = np.zeros(frames)
+                for delay, gain in self._head_taps[ear]:
+                    around += gain * ahead[self._longest - delay:self._longest - delay + frames]
+                bounced += glide["head"] * (around - bounced)
             seated = glide["direct"] * (direct + glide["reflections"] * bounced)
             ears.append(bare + glide["seated"] * (seated - bare))
         into, self._room_state = lfilter(*self._room_band, 0.5 * (left + right).astype(np.float64),

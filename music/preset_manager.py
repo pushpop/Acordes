@@ -91,7 +91,7 @@ DEFAULT_PARAMS: dict = {
     "piano_tuning": "tuner",       # "piano_string" key tuning: "tuner" stretch or "railsback" curve
     "piano_temperament": "equal",  # "piano_string" temperament (see music/piano_tuning.py)
     "piano_key": 0,                # key the temperament is built on, 0 (C) to 11 (B)
-    "piano_listen": "player",      # "piano_string" heard "close", at the "player" seat or from the "room"
+    "piano_listen": "player",      # "piano_string" heard "close", at the "player" seat, from the "room" or "binaural"
     "amp_level": 0.95,
     "cutoff": 2000.0,
     "hpf_cutoff": 20.0,

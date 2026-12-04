@@ -5523,8 +5523,9 @@ class SynthEngine:
                         ear_l = ear_r = v_samples
                         if v.ear_place is not None:
                             ear_l, ear_r = hear(v_samples, v.ear_place, v.ears, self.sample_rate)
-                        mixed_l += (ear_l + _PIANO_SIDE * side_samples) * np.cos(ang) * mix_scale
-                        mixed_r += (ear_r - _PIANO_SIDE * side_samples) * np.sin(ang) * mix_scale
+                        spread = _PIANO_SIDE * (v.ear_place.side if v.ear_place is not None else 1.0)
+                        mixed_l += (ear_l + spread * side_samples) * np.cos(ang) * mix_scale
+                        mixed_r += (ear_r - spread * side_samples) * np.sin(ang) * mix_scale
                         if self.sustain_pedal and v.midi_note is not None and on_bass_bridge(v.midi_note):
                             bass_bus += v_samples * np.float32(0.5 * (np.cos(ang) + np.sin(ang)) * mix_scale)
                     else:
