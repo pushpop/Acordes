@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from music.piano_seat import keybed_thump
-from music.piano_strings import (_CONTROL_STEP, _DAMPER_SECONDS, _POLARISATION_CENTS, MAX_PARTIALS,
+from music.piano_strings import (_CONTROL_STEP, _POLARISATION_CENTS, MAX_PARTIALS,
                                  render_strings, strike_model)
 
 RATE = 48000
@@ -31,7 +31,7 @@ def plain_render(model, frequency, age, frame_count, phases, since_release=None)
              + model.pol_share * np.exp(-t / model.pol_tau[:, None]) * polarised)
     gain = (prompt + after) * (1.0 - np.exp(-t / model.rise_tau[:, None])) * model.amps[:, None]
     if since_release is not None:
-        gain = gain * np.exp(-(since_release + local)[None, :] * np.arange(count)[:, None] / _DAMPER_SECONDS)
+        gain = gain * np.exp(-(since_release + local)[None, :] * np.arange(count)[:, None] / model.damper_seconds)
     n = np.arange(frame_count)
     position = n / _CONTROL_STEP
     nodes_at = np.arange(nodes)

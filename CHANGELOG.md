@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+**PSTR lets go more like a grand** (desktop only) - The keys from F#6 up have no dampers and ring on after release, with the dampers growing weaker over the few keys below. From C5 to the last damper the damping is gentler, with the upper partials going well ahead of the fundamental. How fast the key comes up now matters only moderately. Longer releases keep more voices sounding, so very busy playing costs somewhat more.
+
 **Steady velocity only tames loud spikes** (desktop only) - A soft note now always plays as pressed. Only a note jumping more than 10 MIDI steps above the stronger of the recent ones is drawn part of the way back, and coming back up after a soft passage counts as meant.
 
 **AP Grand velocity depths** (desktop only) - Retuned for the wider touch range so soft notes stay audible and every preset still answers the key: Intimate 0.95 to 0.75, Staccato and Classic 0.9 to 0.8, Player 0.85 to 0.8, Bright 0.6 to 0.7, Lo-Fi 0.55 to 0.6.

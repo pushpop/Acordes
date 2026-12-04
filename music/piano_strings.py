@@ -6,6 +6,7 @@ from typing import Optional, Tuple
 
 import numpy as np
 
+from music.piano_damper import damper_reach
 from music.piano_hammer import felt_cutoff, felt_slope, hammer_gain, hammer_strength
 
 _TRANSVERSE_MOST = 32             # partials of the string's sideways motion
@@ -13,7 +14,10 @@ MAX_PARTIALS = 41                  # and room for the longitudinal and phantom o
 _CONTROL_STEP = 32                 # samples between the points where the slow motion is worked out
 _NYQUIST_SHARE = 0.45
 _TARGET_RMS = 0.40                 # level of a note at its start, close to the other waves
-_DAMPER_SECONDS = 0.35             # how fast the damper takes the second partial; the nth is (n-1) times faster
+# How fast the damper takes the second partial (the nth is (n-1) times faster), by MIDI note: higher up
+# the partials go well ahead of the fundamental
+_DAMPER_MIDI = np.array([60.0, 72.0])
+_DAMPER_SECONDS = np.array([0.35, 0.22])
 _KNOCK_SECONDS = 0.08
 
 # Inharmonicity coefficient B by MIDI note; the middle of the range follows a recording of a piano, the
@@ -105,6 +109,12 @@ class StringStrike:
     beat_scale: Optional[np.ndarray] = None   # how fast each partial's unison strings beat, against its pitch
     phantoms: int = 0            # the last this many partials are phantom ones (sums of pairs)
     longitudinal: int = 0        # and just before them this many are the string's longitudinal series
+    damper_seconds: float = 0.35  # how fast the damper takes the second partial; infinite without a damper
+
+
+def _damper_seconds(note: int) -> float:
+    reach = damper_reach(note)
+    return float(np.interp(note, _DAMPER_MIDI, _DAMPER_SECONDS)) / reach if reach > 0.0 else math.inf
 
 
 def inharmonicity(note: int, stiffness: float = 0.5) -> float:
@@ -257,7 +267,7 @@ def strike_model(note: int, velocity: float, frequency: float, partial_decay: fl
                         cents, weights, phase, start, rise_tau,
                         glide, _GLIDE_SECONDS, point, pan,
                         stiffness=stiffness, beat_scale=beat_scale, phantoms=len(found),
-                        longitudinal=long_count)
+                        longitudinal=long_count, damper_seconds=_damper_seconds(note))
 
 
 def hammer_knock(note: int, velocity: float, sample_rate: int, rng: np.random.Generator,
@@ -333,7 +343,7 @@ class _Motion:
         self.polarised = (model.pol_share * amps * course(model.pol_tau)
                           * np.exp(1j * (self.other[:, None] * self.local[None, :] + model.pol_phase[:, None])))
         self.rise = course(model.rise_tau)
-        self.damper = np.exp(-self.local[None, :] * np.arange(count)[:, None] / _DAMPER_SECONDS)
+        self.damper = np.exp(-self.local[None, :] * np.arange(count)[:, None] / model.damper_seconds)
         self.increments = 2.0 * math.pi * self.hz / sample_rate
         self.stretches = np.exp(1j * self.increments[:, None] * (_CONTROL_STEP * np.arange(self.nodes - 1)))
         self.within = np.exp(1j * self.increments[:, None] * _STEPS[None, :]).astype(np.complex64)
@@ -369,7 +379,7 @@ def render_strings(model: StringStrike, frequency: float, age: float, frame_coun
             + tables.polarised * (np.exp(-age / model.pol_tau + 1j * tables.other * age))[:, None])
     gain *= 1.0 - tables.rise * fallen(model.rise_tau)
     if since_release is not None:
-        gain *= tables.damper * np.exp(-since_release * np.arange(count) / _DAMPER_SECONDS)[:, None]
+        gain *= tables.damper * np.exp(-since_release * np.arange(count) / model.damper_seconds)[:, None]
 
     # How far the settling pitch has carried each partial on, at every control point and at the end
     gliding = None

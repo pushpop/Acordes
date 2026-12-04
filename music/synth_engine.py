@@ -13,7 +13,7 @@ from music.piano_resonance import SympatheticStrings
 from music.soundboard import Soundboard
 from music.piano_body import PianoBody
 from music.feedback_lines import lean_of
-from music.piano_damper import damper_envelope, damper_touch
+from music.piano_damper import damper_envelope, damper_reach, damper_touch, lift_scale
 from music.piano_seat import LISTENS, PlayerSeat, keybed_thump
 from music.piano_tuning import TEMPERAMENTS, TUNINGS, tuning_table
 from music.piano_strings import MAX_PARTIALS, StringStrike, hammer_knock, render_strings, strike_model
@@ -25,6 +25,9 @@ _SIDE_DELAYS = (29, 41)
 _SIDE_GAIN = 0.6
 _PIANO_SIDE = 0.35
 _DAMPER_TOUCH = 0.25            # peak of the damper's brush against the string's loudness
+_OPEN_LONGEST = 12.0            # seconds a let-go string without a full damper may be followed at most
+_STRING_SPENT = 0.01            # and the share of its starting level under which it is finished
+_PIANO_TAIL_FLOOR = 0.012        # a damped string this far down (-38 dB) is left to the body and room
 _SIDE_B = [np.array([-_SIDE_GAIN] + [0.0] * (d - 1) + [1.0]) for d in _SIDE_DELAYS]
 _SIDE_A = [np.array([1.0] + [0.0] * (d - 1) + [-_SIDE_GAIN]) for d in _SIDE_DELAYS]
 from music.tine_beam import tine_geometry
@@ -2267,10 +2270,13 @@ class SynthEngine:
                 time_const = min(time_const, voice.release_time_cap)
             felt = (self.waveform == "piano_string" and voice.drum_env is None and not self._IS_ARM
                     and voice.release_time_cap <= 0.0)
+            longest = time_const * (20 if felt else 10)
             if felt:
+                note = voice.midi_note if voice.midi_note is not None else 60
+                time_const = max(0.005, release * lift_scale(voice.release_velocity) / self._RELEASE_TIME_CONSTANTS)
+                longest = max(time_const * 20, _OPEN_LONGEST * (1.0 - damper_reach(note)))
                 # A piano's damper: it lands softly, and the long bass strings take it longer
-                envelope = voice.release_start_level * damper_envelope(
-                    voice.midi_note if voice.midi_note is not None else 60, time_const, times)
+                envelope = voice.release_start_level * damper_envelope(note, time_const, times)
             else:
                 envelope = voice.release_start_level * np.exp(-times / time_const)
             ANTI_R = 0.002
@@ -2283,8 +2289,8 @@ class SynthEngine:
             # soft note-off velocities (rel_mod > 1) don't cause an audible hard
             # cut before the exponential reaches inaudible levels.
             # 10 time constants → exp(-10) ≈ 0.00005, well below the 0.001 threshold.
-            if envelope[-1] < 0.001 or times[-1] > time_const * (20 if felt else 10): voice.reset()
-            elif not self._IS_ARM and envelope[-1] < self._TAIL_FLOOR:
+            if envelope[-1] < 0.001 or times[-1] > longest: voice.reset()
+            elif not self._IS_ARM and envelope[-1] < (_PIANO_TAIL_FLOOR if felt else self._TAIL_FLOOR):
                 voice.tail_fading = True   # fade out and free the voice instead of ringing on
         elif voice.note_active:
             atk_mask = times < attack
@@ -2537,7 +2543,11 @@ class SynthEngine:
         if since is not None:
             # The felt landing on a ringing string: a faint brush, as loud as the string is
             if since == 0.0:
-                voice.damper_level = _DAMPER_TOUCH * float(np.sqrt(np.mean(signal ** 2)))
+                voice.damper_level = _DAMPER_TOUCH * damper_reach(note) * float(np.sqrt(np.mean(signal ** 2)))
+            elif damper_reach(note) < 1.0 and voice.tine_knock is None and not voice.board_rings:
+                # Left to ring, a string ends when it has nothing left to say, and gives up its voice
+                if np.sqrt(np.mean(signal ** 2)) < _STRING_SPENT * np.sqrt(0.5 * np.sum(model.amps ** 2)):
+                    voice.tail_fading = True
             signal += voice.damper_level * damper_touch(int(round(since * self.sample_rate)), frame_count)
         return signal
 
