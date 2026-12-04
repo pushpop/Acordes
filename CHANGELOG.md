@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-**Binaural listening for PSTR** (desktop only, headphones) - A fourth Listen choice on the Synth screen: the player's seat with a round head between your ears. The further ear hears each note up to a few tenths of a millisecond later and loses its highs while the lows pass round alike, the early reflections arrive from their own directions, and the room spreads around you. On speakers or in mono it sounds hollow; use Player there.
+**Binaural listening for PSTR** (desktop only, headphones) - A fourth Listen choice on the Synth screen: the player's seat with a round head between your ears. The further ear hears each note up to a few tenths of a millisecond later and loses its highs while the lows pass round alike, the early reflections arrive from their own directions, and the room spreads around you. On speakers or in mono it sounds hollow; use Player there. The preset AP Grand Binaural starts there.
 
 **PSTR open strings ring in two crossed groups** (desktop only) - With the pedal down the sympathetic strings now include the wound bass strings an octave under the others, so deep notes find an answer of their own. Each group is driven mostly through its own bridge, and the bass group is heard to the right of the tenor group, where its crossing strings lie.
 

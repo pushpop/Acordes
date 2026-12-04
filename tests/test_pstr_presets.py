@@ -25,6 +25,7 @@ PIANO_PRESETS = {
     "ap_grand_cinema.json": "AP Grand Cinema",
     "ap_grand_baroque.json": "AP Grand Baroque",
     "ap_grand_classic.json": "AP Grand Classic",
+    "ap_grand_binaural.json": "AP Grand Binaural",
 }
 KNOBS = ("piano_hardness", "piano_detune", "piano_body", "piano_stiffness")
 
@@ -94,6 +95,7 @@ def test_the_presets_named_for_a_tuning_carry_it(filename, tuning, temperament):
 @pytest.mark.parametrize("filename, place", [
     ("ap_grand_studio.json", "close"), ("ap_grand_intimate.json", "player"),
     ("ap_grand_player.json", "player"), ("ap_grand_cinema.json", "room"), ("ap_grand_baroque.json", "room"),
+    ("ap_grand_binaural.json", "binaural"),
 ])
 def test_the_presets_are_heard_from_the_place_that_suits_them(filename, place):
     assert stored(filename)["piano_listen"] == place
