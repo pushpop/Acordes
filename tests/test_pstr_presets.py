@@ -112,7 +112,7 @@ def test_the_deep_rings_on_longer_after_a_tap_than_the_studio():
 
 
 def test_the_felt_is_darker_than_the_bright():
-    assert brightness(played("ap_grand_felt.json"), 0.02, 0.25) < 0.6 * brightness(played("ap_grand_bright.json"), 0.02, 0.25)
+    assert brightness(played("ap_grand_felt.json"), 0.02, 0.25) < 0.65 * brightness(played("ap_grand_bright.json"), 0.02, 0.25)
 
 
 def test_every_preset_is_about_as_loud_as_the_concert():

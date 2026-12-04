@@ -13,6 +13,8 @@ from music.piano_resonance import SympatheticStrings
 from music.soundboard import Soundboard
 from music.piano_body import PianoBody
 from music.feedback_lines import lean_of
+from music.piano_ears import EarState, hear
+from music.piano_map import placement
 from music.piano_damper import damper_envelope, damper_reach, damper_touch, lift_scale
 from music.piano_seat import LISTENS, PlayerSeat, keybed_thump
 from music.piano_tuning import TEMPERAMENTS, TUNINGS, tuning_table
@@ -276,6 +278,9 @@ class Voice:
         self.damper_level = 0.0
         # State of the two all-pass stages that spread a piano note across the stereo field
         self.side_state = [np.zeros(n) for n in _SIDE_DELAYS]
+        # Where a piano note reaches the ears from, set at the strike, and what the later ear has coming
+        self.ear_place = None
+        self.ears = EarState()
 
         # Ladder filter states — 4 integrator stages per rank
         self.filter_state_ladder1: list = [0.0, 0.0, 0.0, 0.0]  # rank 1
@@ -577,6 +582,8 @@ class Voice:
         self.damper_level = 0.0
         for state in self.side_state:
             state[:] = 0.0
+        self.ear_place = None
+        self.ears.reset()
         self.sustained = False
         self.source = "keys"
         self.onset_samples = 0
@@ -2506,6 +2513,7 @@ class SynthEngine:
                                                     self.piano_stiffness)[int(np.clip(note, 0, 127))]),
                                  self.vel_depth_current)
             voice.tine_shape = model
+            voice.ear_place = placement(int(note), self.piano_listen) if self._piano_seat is not None else None
             voice.string_phases[:] = 0.0
             voice.string_phases[:len(model.start_phase)] = model.start_phase
             knock = hammer_knock(int(note), velocity, self.sample_rate, self._tine_rng, self._tine_variation,
@@ -4344,6 +4352,8 @@ class SynthEngine:
                     ghost_slot.velocity_current   = best_v.velocity_current
                     ghost_slot.velocity_target    = best_v.velocity_target
                     ghost_slot.release_velocity   = best_v.release_velocity
+                    ghost_slot.ear_place          = best_v.ear_place
+                    ghost_slot.ears.copy_from(best_v.ears)
                     ghost_slot.dc_blocker_x       = best_v.dc_blocker_x
                     ghost_slot.dc_blocker_y       = best_v.dc_blocker_y
                     ghost_slot.filter_state_ladder1 = list(best_v.filter_state_ladder1)
@@ -5499,14 +5509,19 @@ class SynthEngine:
                         if (self.waveform == "piano_string" and not self._IS_ARM
                                 and isinstance(v.tine_shape, StringStrike)):
                             pan = v.tine_shape.pan          # a piano: bass to the left, treble to the right
+                            if v.ear_place is not None:
+                                pan = v.ear_place.pan       # heard from the seat: where the string lies
                         ang = pan * np.pi / 2
                         mix_scale = 1.0
                     if is_drum:
                         mix_scale *= drum_gain
                     if side_samples is not None:
                         # Mid and a decorrelated copy: the note fills the space as a recorded one does
-                        mixed_l += (v_samples + _PIANO_SIDE * side_samples) * np.cos(ang) * mix_scale
-                        mixed_r += (v_samples - _PIANO_SIDE * side_samples) * np.sin(ang) * mix_scale
+                        ear_l = ear_r = v_samples
+                        if v.ear_place is not None:
+                            ear_l, ear_r = hear(v_samples, v.ear_place, v.ears, self.sample_rate)
+                        mixed_l += (ear_l + _PIANO_SIDE * side_samples) * np.cos(ang) * mix_scale
+                        mixed_r += (ear_r - _PIANO_SIDE * side_samples) * np.sin(ang) * mix_scale
                     else:
                         mixed_l += v_samples * np.cos(ang) * mix_scale
                         mixed_r += v_samples * np.sin(ang) * mix_scale
